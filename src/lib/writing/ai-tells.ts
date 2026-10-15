@@ -23,6 +23,7 @@ export interface AiTell {
   matcher: readonly string[] | RegExp;
   reason: string;
   hint: string;
+  promptExample?: string;
 }
 
 const word = (id: string, values: readonly string[], reason: string, hint: string, severity: AiTellSeverity = "hard"): AiTell => ({
@@ -31,8 +32,8 @@ const word = (id: string, values: readonly string[], reason: string, hint: strin
 const phrase = (id: string, values: readonly string[], reason: string, hint: string): AiTell => ({
   id, kind: "phrase", severity: "hard", matcher: values, reason, hint,
 });
-const structure = (id: string, matcher: RegExp, reason: string, hint: string, severity: AiTellSeverity = "hard"): AiTell => ({
-  id, kind: "structure", severity, matcher, reason, hint,
+const structure = (id: string, matcher: RegExp, reason: string, hint: string, opts: { severity?: AiTellSeverity; promptExample?: string } = {}): AiTell => ({
+  id, kind: "structure", severity: opts.severity ?? "hard", matcher, reason, hint, promptExample: opts.promptExample,
 });
 
 /** Shared vocabulary for generation and deterministic prose checks. */
@@ -46,16 +47,16 @@ export const AI_TELL_CATALOG: readonly AiTell[] = [
   phrase("stock-claims", ["proven track record", "actionable insights", "data-driven", "I am confident that", "uniquely positioned", "well-positioned", "I believe I would be a great fit", "I am writing to express my interest", "would greatly appreciate the opportunity"], "This stock claim lacks a specific example.", "Replace it with evidence or a direct request."),
   phrase("sign-off-boilerplate", ["Thank you for your time and consideration", "I look forward to hearing from you"], "This closing is generic.", "Close with a short, specific next step."),
   phrase("transition-crutches", ["Additionally,", "Furthermore,", "Moreover,", "In conclusion,"], "A formulaic transition slows the point.", "Start with the next concrete fact."),
-  structure("rather-than", /\brather than\b/gi, "Repeated contrast creates a formulaic rhythm.", "State the action directly.", "soft"),
-  structure("instead-of", /\binstead of\b/gi, "Repeated contrast creates a formulaic rhythm.", "State the action directly.", "soft"),
-  structure("not-just-but", /\bnot just\b[^.!?\n]{1,80}?\bbut\b(?:\s+also\b)?/gi, "This antithesis is a stock sentence frame.", "State the positive claim directly."),
-  structure("not-only-but-also", /\bnot only\b[^.!?\n]{1,80}?\bbut(?:\s+also)?\b/gi, "This antithesis is a stock sentence frame.", "State the positive claim directly."),
-  structure("more-than-just", /\bmore than just\b/gi, "This phrase inflates a simple claim.", "Name the actual scope."),
-  structure("its-not-its", /\bit'?s not\b[^.!?\n]{1,80}?\bit'?s\b/gi, "This antithesis is a stock sentence frame.", "State the positive claim directly."),
-  structure("isnt-about-its", /\bisn'?t about\b[^.!?\n]{1,80}?\bit'?s about\b/gi, "This antithesis is a stock sentence frame.", "State what it concerns directly."),
-  structure("from-to-sweep", /\bfrom\s+([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*){0,3})\s+to\s+([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*){0,3})/gi, "A sweeping range can substitute for a concrete description.", "Name the specific stages or outcomes.", "soft"),
-  structure("whether-or", /\bwhether you(?:'re| are)\b[^.!?\n]{1,60}?\bor\b[^.!?\n]{1,60}/gi, "This audience-spanning frame is generic.", "Address the actual reader or situation."),
-  structure("rule-of-three", /\b([A-Za-z][\w'-]*(?:\.[\w'-]+)*(?:[ \t]+[A-Za-z][\w'-]*(?:\.[\w'-]+)*){0,2}),[ \t]+([A-Za-z][\w'-]*(?:\.[\w'-]+)*(?:[ \t]+[A-Za-z][\w'-]*(?:\.[\w'-]+)*){0,2}),[ \t]+(?:and|or)[ \t]+([A-Za-z][\w'-]*(?:\.[\w'-]+)*(?:[ \t]+[A-Za-z][\w'-]*(?:\.[\w'-]+)*){0,2})\b/gi, "Repeated three-part lists can create artificial rhythm.", "Keep only the items that add information.", "soft"),
-  structure("rhetorical-question", /[A-Z][^.!?\n]{15,}\?/g, "A rhetorical question delays the point.", "Make the point as a statement.", "soft"),
+  structure("rather-than", /\brather than\b/gi, "Repeated contrast creates a formulaic rhythm.", "State the action directly.", { severity: "soft" }),
+  structure("instead-of", /\binstead of\b/gi, "Repeated contrast creates a formulaic rhythm.", "State the action directly.", { severity: "soft" }),
+  structure("not-just-but", /\bnot just\b[^.!?\n]{1,80}?\bbut\b(?:\s+also\b)?/gi, "This antithesis is a stock sentence frame.", "State the positive claim directly.", { promptExample: "not just X, but Y" }),
+  structure("not-only-but-also", /\bnot only\b[^.!?\n]{1,80}?\bbut(?:\s+also)?\b/gi, "This antithesis is a stock sentence frame.", "State the positive claim directly.", { promptExample: "not only X, but also Y" }),
+  structure("more-than-just", /\bmore than just\b/gi, "This phrase inflates a simple claim.", "Name the actual scope.", { promptExample: "more than just X" }),
+  structure("its-not-its", /\bit'?s not\b[^.!?\n]{1,80}?\bit'?s\b/gi, "This antithesis is a stock sentence frame.", "State the positive claim directly.", { promptExample: "it's not X, it's Y" }),
+  structure("isnt-about-its", /\bisn'?t about\b[^.!?\n]{1,80}?\bit'?s about\b/gi, "This antithesis is a stock sentence frame.", "State what it concerns directly.", { promptExample: "isn't about X, it's about Y" }),
+  structure("from-to-sweep", /\bfrom\s+([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*){0,3})\s+to\s+([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*){0,3})/gi, "A sweeping range can substitute for a concrete description.", "Name the specific stages or outcomes.", { severity: "soft" }),
+  structure("whether-or", /\bwhether you(?:'re| are)\b[^.!?\n]{1,60}?\bor\b[^.!?\n]{1,60}/gi, "This audience-spanning frame is generic.", "Address the actual reader or situation.", { promptExample: "whether you're X or Y" }),
+  structure("rule-of-three", /\b([A-Za-z][\w'-]*(?:\.[\w'-]+)*(?:[ \t]+[A-Za-z][\w'-]*(?:\.[\w'-]+)*){0,2}),[ \t]+([A-Za-z][\w'-]*(?:\.[\w'-]+)*(?:[ \t]+[A-Za-z][\w'-]*(?:\.[\w'-]+)*){0,2}),[ \t]+(?:and|or)[ \t]+([A-Za-z][\w'-]*(?:\.[\w'-]+)*(?:[ \t]+[A-Za-z][\w'-]*(?:\.[\w'-]+)*){0,2})\b/gi, "Repeated three-part lists can create artificial rhythm.", "Keep only the items that add information.", { severity: "soft" }),
+  structure("rhetorical-question", /[A-Z][^.!?\n]{15,}\?/g, "A rhetorical question delays the point.", "Make the point as a statement.", { severity: "soft" }),
   phrase("prose-dash", ["—", "–"], "A prose dash can create an affected pause.", "Use a comma, period, colon, or parentheses."),
 ];

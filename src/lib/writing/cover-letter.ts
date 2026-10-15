@@ -20,7 +20,7 @@ export type CoverLetterInput = z.infer<typeof CoverLetterInputSchema>;
 export type CoverLetterModel = (options: StreamTextOptions) => Promise<string>;
 
 const hardBans = AI_TELL_CATALOG.filter((entry) => entry.severity === "hard")
-  .map((entry) => entry.matcher instanceof RegExp ? entry.matcher.source : entry.matcher.join(", "))
+  .map((entry) => entry.kind === "structure" ? entry.promptExample : (entry.matcher as readonly string[]).join(", "))
   .join("; ");
 
 export function coverLetterPrompt(input: CoverLetterInput): StreamTextOptions {
@@ -34,7 +34,7 @@ export function coverLetterPrompt(input: CoverLetterInput): StreamTextOptions {
     "Paragraph 3: use one or two plain sentences about interest in the role or company, then one plain next-step sentence. If no interest note is supplied, infer only professional interest from the resume and posting overlap; invent no personal story.",
     "Use plain active first-person verbs. Prefer specifics over generalities. Mix long and short sentences; contractions are fine. No rhetorical questions or reflexive triads.",
     "Never use em or en dashes as prose punctuation. Use commas, periods, colons, or parentheses.",
-    `Avoid these catalogued hard tells (literal words/phrases or patterns): ${hardBans}.`,
+    `Avoid these catalogued hard tells (literal words, phrases, and sentence frames): ${hardBans}.`,
   ].join("\n");
   const prompt = [
     `Target role: ${input.jobTitle || "(see posting)"}${input.company ? ` at ${input.company}` : ""}`,
@@ -97,6 +97,8 @@ export async function aiCoverLetterModel(userId: number, options: StreamTextOpti
   return new Response(stream).text();
 }
 
+// The UI uses separate draft and check requests to show progress at the real phase boundary.
+// Full mode keeps the route backward compatible for callers expecting one request.
 export async function generateCoverLetter(input: CoverLetterInput, model: CoverLetterModel): Promise<CoverLetterResult> {
   const draft = await model(coverLetterPrompt(input));
   return checkCoverLetter(draft, input.length, model, false, input);

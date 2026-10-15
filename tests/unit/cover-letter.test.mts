@@ -31,6 +31,11 @@ describe("cover letter prompt", () => {
     for (const entry of AI_TELL_CATALOG.filter((item) => item.severity === "hard" && Array.isArray(item.matcher))) {
       for (const phrase of entry.matcher as readonly string[]) assert.ok(system.includes(phrase), phrase);
     }
+    for (const entry of AI_TELL_CATALOG.filter((item) => item.severity === "hard" && item.kind === "structure")) {
+      assert.ok(entry.promptExample, entry.id);
+      assert.ok(system.includes(entry.promptExample), entry.id);
+    }
+    assert.doesNotMatch(system, /\\b|\\s|\(\?:/);
   });
 
   it("repairs only beyond the consumer thresholds", () => {
