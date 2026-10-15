@@ -161,7 +161,7 @@ describe("a job", () => {
         assert.match((await downloaded).suggestedFilename(), /\.pdf$/);
         assert.equal(parseRequests, 1, "Download saved the already-checked PDF");
 
-        const resumeToolbar = page.getByRole("button", { name: /^(?:Re)?generate$/ }).locator("xpath=../..");
+        const resumeToolbar = page.getByRole("button", { name: /^(?:Generate|Regenerate)$/ }).locator("xpath=../..");
         await resumeToolbar.getByRole("button", { name: "Edit", exact: true }).click();
         const editor = page.locator('[contenteditable="true"]');
         await editor.focus();
