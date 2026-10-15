@@ -127,14 +127,30 @@ describe("a job", () => {
         await page.goto(`${app.base}/jobs/${jobId}`, { waitUntil: "networkidle" });
         await page.getByRole("button", { name: /^Resume(?: \(|$)/ }).click();
         await page.getByRole("radio", { name: "Edit & export" }).click();
-        await page.getByRole("button", { name: /PDF check: not checked\. Run check/ }).click();
+        let releaseParse;
+        const parseGate = new Promise((resolve) => { releaseParse = resolve; });
+        await page.route("**/api/parse-resume", async (route) => {
+          await parseGate;
+          await route.continue();
+        });
+        try {
+          await page.getByRole("button", { name: /PDF check: not checked\. Run check/ }).click();
+          const checking = page.getByRole("button", { name: "PDF check: checking. Please wait" });
+          await checking.getByText("PDF check: checking…").waitFor();
+          assert.equal(await checking.isDisabled(), true);
+        } finally {
+          releaseParse();
+        }
         await page.getByRole("button", { name: /PDF check:.*Re-run check/ }).waitFor();
         assert.equal(parseRequests, 1, "the chip built and checked one PDF");
 
         await page.getByRole("radio", { name: "Analysis" }).click();
         await page.getByRole("radio", { name: "Cover letter" }).click();
         await page.getByRole("radio", { name: "Edit & export" }).click();
+        await page.getByRole("button", { name: /PDF check:.*Re-run check/ }).click();
+        await page.getByRole("button", { name: "PDF check: checking. Please wait" }).waitFor();
         await page.getByRole("button", { name: /PDF check:.*Re-run check/ }).waitFor();
+        assert.equal(parseRequests, 1, "re-running the check reused parsed data for unchanged text");
 
         const downloaded = page.waitForEvent("download");
         await page.getByRole("button", { name: "Download", exact: true }).click();
