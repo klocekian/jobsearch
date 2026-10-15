@@ -10,7 +10,10 @@ import { ContextMaterialsPanel } from "./ContextMaterialsPanel";
 import { DownloadMenu } from "./DownloadMenu";
 import { DocumentField } from "./DocumentField";
 import { combinedContextText, type ContextMaterial } from "@/lib/context";
-import { apiFetch, errorMessage, readTextStream } from "@/lib/api-client";
+import { apiSend, errorMessage } from "@/lib/api-client";
+import { lintProse } from "@/lib/writing/lint-prose";
+import type { CoverLetterResult } from "@/lib/writing/cover-letter";
+import { COVER_LETTER_BUDGETS, type CoverLetterLength } from "@/lib/writing/cover-letter-length";
 import { Button } from "@astryxdesign/core/Button";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
@@ -30,7 +33,7 @@ interface CoverLetterViewProps {
   onMaterialsChange: (materials: ContextMaterial[]) => void;
 }
 
-type Status = "idle" | "loading" | "done" | "error";
+type Status = "idle" | "writing" | "checking" | "done" | "error";
 
 function todayDisplay(): string {
   return new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
@@ -56,6 +59,9 @@ export function CoverLetterView({
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [pdfTemplate, setPdfTemplate] = useState<ResumePdfTemplate>("classic");
+  const [length, setLength] = useState<CoverLetterLength>("standard");
+  const [trimCouldNotFit, setTrimCouldNotFit] = useState(false);
+  const prose = useMemo(() => lintProse(letter, { strict: true }), [letter]);
   useEffect(() => {
     const stored = loadResumePdfTemplate();
     queueMicrotask(() => setPdfTemplate(stored));
@@ -73,24 +79,39 @@ export function CoverLetterView({
   const setField = (key: keyof Contact, value: string) =>
     setContact((prev) => ({ ...prev, [key]: value }));
 
+  const requestBody = () => ({
+    resumeText, jobText, jobTitle, company, interests,
+    context: combinedContextText(materials), length,
+  });
+
   const generate = async () => {
-    setStatus("loading");
+    setStatus("writing");
     setError("");
     setCopied(false);
     try {
-      const res = await apiFetch("/api/cover-letter", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          resumeText,
-          jobText,
-          jobTitle,
-          interests,
-          context: combinedContextText(materials),
-        }),
+      const draft = await apiSend<{ text: string }>("/api/cover-letter", "POST", { ...requestBody(), mode: "draft" });
+      setStatus("checking");
+      const result = await apiSend<CoverLetterResult>("/api/cover-letter", "POST", {
+        ...requestBody(), mode: "check", currentText: draft.text,
       });
-      setLetter("");
-      await readTextStream(res, setLetter);
+      setLetter(result.text);
+      setTrimCouldNotFit(result.trimCouldNotFit);
+      setStatus("done");
+    } catch (err: unknown) {
+      setError(errorMessage(err, "Something went wrong."));
+      setStatus("error");
+    }
+  };
+
+  const tighten = async () => {
+    setStatus("checking");
+    setError("");
+    try {
+      const result = await apiSend<CoverLetterResult>("/api/cover-letter", "POST", {
+        ...requestBody(), mode: "check", currentText: letter, tighten: true,
+      });
+      setLetter(result.text);
+      setTrimCouldNotFit(result.trimCouldNotFit);
       setStatus("done");
     } catch (err: unknown) {
       setError(errorMessage(err, "Something went wrong."));
@@ -121,12 +142,21 @@ export function CoverLetterView({
           {restored && <span className="text-sm text-emerald-700 dark:text-emerald-400">Restored saved draft</span>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <label className="flex items-center gap-1 text-sm">
+            Letter length
+            <select aria-label="Letter length" value={length} onChange={(event) => setLength(event.target.value as CoverLetterLength)}
+              className="rounded border border-border bg-background px-2 py-1 text-sm">
+              <option value="short">Short ({COVER_LETTER_BUDGETS.short} words)</option>
+              <option value="standard">Standard ({COVER_LETTER_BUDGETS.standard} words)</option>
+              <option value="detailed">Detailed ({COVER_LETTER_BUDGETS.detailed} words)</option>
+            </select>
+          </label>
           <Button
-            label={status === "loading" ? "Writing…" : letter ? "Regenerate" : "Generate"}
+            label={status === "writing" ? "Writing…" : status === "checking" ? "Checking…" : letter ? "Regenerate" : "Generate"}
             variant="primary"
             size="sm"
             onClick={generate}
-            isDisabled={status === "loading" || !resumeText.trim() || !jobText.trim()}
+            isDisabled={status === "writing" || status === "checking" || !resumeText.trim() || !jobText.trim()}
           />
           <DownloadMenu onPdf={downloadPdf} onMarkdown={downloadMarkdown} isDisabled={!letter.trim()} template={pdfTemplate} onTemplateChange={changePdfTemplate} />
         </div>
@@ -146,13 +176,14 @@ export function CoverLetterView({
         <Banner status="error" title={error} className="text-sm" />
       )}
 
-      {status === "loading" && (
+      {(status === "writing" || status === "checking") && (
         <div className="mt-6 flex justify-center">
           <Spinner />
+          <span className="ml-2 text-sm">{status === "writing" ? "Writing" : "Checking"}</span>
         </div>
       )}
 
-      {letter && status !== "loading" && (
+      {letter && status !== "writing" && status !== "checking" && (
         <>
           <Card className="mt-6">
             <div className="mb-3 flex items-center justify-between">
@@ -178,6 +209,7 @@ export function CoverLetterView({
             <div className="flex items-center justify-between border-b border-border px-5 py-2.5">
               <Text type="supporting">Draft — edit as needed</Text>
               <div className="flex gap-2">
+                <Button label="Tighten" variant="ghost" size="sm" onClick={tighten} />
                 <Button
                   label={copied ? "Copied!" : "Copy"}
                   variant="ghost"
@@ -188,7 +220,19 @@ export function CoverLetterView({
               </div>
             </div>
             <div className="p-3">
-              <DocumentField label="Cover letter body" value={letter} editing draft={letter} onDraftChange={setLetter} autoFocus={false} />
+              <DocumentField label="Cover letter body" value={letter} editing draft={letter} onDraftChange={(text) => { setLetter(text); setTrimCouldNotFit(false); }} autoFocus={false} />
+              <div className="mt-2 text-sm text-muted-foreground">
+                {prose.wordCount} words · {prose.hits.length} tells
+                {prose.hits.length > 0 && (
+                  <details className="mt-1">
+                    <summary>Show tells</summary>
+                    <ul className="ml-5 list-disc">
+                      {prose.hits.map((hit, index) => <li key={`${hit.id}-${hit.start}-${index}`}><q>{hit.text}</q>: {hit.hint}</li>)}
+                    </ul>
+                  </details>
+                )}
+                {trimCouldNotFit && <p>No complete sentence fit the selected budget; the repaired text was kept.</p>}
+              </div>
             </div>
           </Card>
         </>
