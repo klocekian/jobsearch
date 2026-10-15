@@ -24,6 +24,7 @@ import { Badge, type BadgeVariant } from "@astryxdesign/core/Badge";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { useConfirm } from "@/hooks/useConfirm";
 import { Spinner } from "@astryxdesign/core/Spinner";
+import { ChevronRightIcon } from "./icons";
 
 interface ResumeViewProps {
   jobId: number;
@@ -51,7 +52,7 @@ interface ResumeViewProps {
 
 type Status = { kind: "idle" | "loading" | "error"; message?: string };
 const READY_BADGE_CLASS = "!h-auto !min-h-7 !py-1 !text-sm";
-const READY_BUTTON_CLASS = "inline-flex rounded-full cursor-pointer transition hover:ring-2 hover:ring-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-70";
+const READY_BUTTON_CLASS = "inline-flex items-center gap-1 rounded-full border-b border-dashed border-accent pb-0.5 pr-1 cursor-pointer transition hover:ring-2 hover:ring-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-70";
 
 export function ResumeView({
   jobId,
@@ -102,6 +103,7 @@ export function ResumeView({
   const fitnessVariant: BadgeVariant = fitnessBand === null ? "neutral" : fitnessBand === "target" || fitnessBand === "priority target" ? "success" : fitnessBand === "practice" ? "warning" : "error";
   const matchVariant: BadgeVariant = ready.match === null ? "neutral" : ready.match >= 90 ? "success" : ready.match >= 80 ? "warning" : "error";
   const aiVariant: BadgeVariant = ready.aiBand === "low" ? "success" : ready.aiBand === "moderate" ? "warning" : ready.aiBand === "high" ? "error" : "neutral";
+  const hasInteractiveChip = exporting.kind !== "loading" || Boolean(onGoToTab && (ready.fitness === null || ready.match === null || ready.aiBand === null));
   const clearPdfCheck = () => {
     setPdfChecks(null);
     pendingPdf.current = null;
@@ -326,25 +328,33 @@ export function ResumeView({
       <div className="rounded-lg border border-border bg-surface px-4 py-3 text-sm" aria-label="Ready to apply status">
         <h3 className="mb-2 font-semibold text-foreground">Ready to apply</h3>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={READY_BUTTON_CLASS} onClick={runPdfCheck} disabled={exporting.kind === "loading"} aria-label={pdfLabel}>
+          <button type="button" className={READY_BUTTON_CLASS} onClick={runPdfCheck} disabled={exporting.kind === "loading"} aria-label={`${pdfLabel}. ${pdfChecks === null ? "Run check" : "Re-run check"}`}>
             <Badge variant={pdfVariant} className={READY_BADGE_CLASS} icon={pdfChecking ? <Spinner size="sm" shade="inherit" aria-hidden="true" /> : undefined} label={pdfLabel} />
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0 text-accent" aria-hidden="true">
+              <path d="M16.5 9A6.5 6.5 0 1 0 17 11" />
+              <path d="M16.5 4.5V9H12" />
+            </svg>
           </button>
           {ready.fitness === null && onGoToTab ? (
-            <button type="button" className={READY_BUTTON_CLASS} onClick={() => onGoToTab("profile")} aria-label="Fitness (last analysis): not checked">
+            <button type="button" className={READY_BUTTON_CLASS} onClick={() => onGoToTab("profile")} aria-label="Fitness (last analysis): not checked. Go to Profile tab">
               <Badge variant={fitnessVariant} className={READY_BADGE_CLASS} label="Fitness (last analysis): not checked" />
+              <ChevronRightIcon className="h-4 w-4 shrink-0 text-accent" />
             </button>
           ) : <Badge variant={fitnessVariant} className={READY_BADGE_CLASS} label={`Fitness (last analysis): ${ready.fitness === null ? "not checked" : `${ready.fitness}/10`}`} />}
           {ready.match === null && onGoToTab ? (
-            <button type="button" className={READY_BUTTON_CLASS} onClick={() => onGoToTab("resume")} aria-label="Match (last analysis): not checked">
+            <button type="button" className={READY_BUTTON_CLASS} onClick={() => onGoToTab("resume")} aria-label="Match (last analysis): not checked. Go to Resume tab">
               <Badge variant={matchVariant} className={READY_BADGE_CLASS} label="Match (last analysis): not checked" />
+              <ChevronRightIcon className="h-4 w-4 shrink-0 text-accent" />
             </button>
           ) : <Badge variant={matchVariant} className={READY_BADGE_CLASS} label={`Match (last analysis): ${ready.match === null ? "not checked" : `${ready.match}/100`}`} />}
           {ready.aiBand === null && onGoToTab ? (
-            <button type="button" className={READY_BUTTON_CLASS} onClick={() => onGoToTab("resume")} aria-label="AI signal (last analysis): not checked">
+            <button type="button" className={READY_BUTTON_CLASS} onClick={() => onGoToTab("resume")} aria-label="AI signal (last analysis): not checked. Go to Resume tab">
               <Badge variant={aiVariant} className={READY_BADGE_CLASS} label="AI signal (last analysis): not checked" />
+              <ChevronRightIcon className="h-4 w-4 shrink-0 text-accent" />
             </button>
           ) : <Badge variant={aiVariant} className={READY_BADGE_CLASS} label={`AI signal (last analysis): ${ready.aiBand ?? "not checked"}`} />}
         </div>
+        {hasInteractiveChip && <p className="mt-2 text-sm text-muted-foreground">Click a chip to run the PDF check or jump to the tab that fills it in.</p>}
         {pdfChecks?.some((item) => item.status === "warning") && (
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-700 dark:text-amber-400">
             {pdfChecks.filter((item) => item.status === "warning").map((item) => <li key={item.message}>{item.message}</li>)}
