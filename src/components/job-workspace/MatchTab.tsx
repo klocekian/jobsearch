@@ -23,7 +23,7 @@ interface MatchTabProps {
   onWithAiChange: (value: boolean) => void;
   analyzing: boolean;
   onAnalyze: () => void;
-  /** Open the picked resume in Tools to tailor it. */
+  /** Open the picked resume in Resume → Edit & export to tailor it. */
   onEdit: () => void;
 }
 

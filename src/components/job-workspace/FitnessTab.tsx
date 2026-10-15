@@ -67,7 +67,7 @@ export function FitnessTab({ job, fitness, withAi, onWithAiChange, onEditProfile
           status="warning"
           title={`Add your ${missingDocs.join(" and ")} to ground the fitness check.`}
           description="The AI check won't run without both; the rule-based check scores against your default resume instead."
-          endContent={<Button label="Open Tools › Profile" variant="secondary" size="sm" onClick={onEditProfile} />}
+          endContent={<Button label="Open Candidate profile" variant="secondary" size="sm" onClick={onEditProfile} />}
         />
       )}
 

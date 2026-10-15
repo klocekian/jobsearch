@@ -6,7 +6,7 @@ export type SubmissionDocType = "resume" | "cover_letter";
 
 /**
  * Saves what was sent for this job as its submissions: the resume tailored
- * for it in Tools (else the picked resume) and the cover letter draft, if one
+ * for it in the Resume tab (else the picked resume) and the cover letter draft, if one
  * was written. Throws ApiError on failure.
  */
 export async function saveApplicationDocs(

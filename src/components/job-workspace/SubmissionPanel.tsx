@@ -76,13 +76,13 @@ export function SubmissionPanel({ jobId, submissions, resumes, onSave, onRemove 
   const resumeChoices = (): Choice[] => {
     const tailored = tailoredResumeText(jobId);
     return [
-      ...(tailored ? [{ value: "tailored", label: "Tailored resume (Tools)", saveAs: "Tailored resume", text: tailored }] : []),
+      ...(tailored ? [{ value: "tailored", label: "Tailored resume (Resume tab)", saveAs: "Tailored resume", text: tailored }] : []),
       ...resumes.map((r) => ({ value: `resume:${r.id}`, label: r.name, saveAs: `Resume — ${r.name}`, text: r.content })),
     ];
   };
   const letterChoices = (): Choice[] => {
     const draft = coverLetterText(jobId);
-    return draft.trim() ? [{ value: "draft", label: "Cover letter draft (Tools)", saveAs: "Cover letter", text: draft }] : [];
+    return draft.trim() ? [{ value: "draft", label: "Cover letter draft (Resume tab)", saveAs: "Cover letter", text: draft }] : [];
   };
 
   return (
@@ -144,7 +144,7 @@ interface SubmittedDocProps {
   title: string;
   type: SubmissionDocType;
   submission: SubmissionRow | null;
-  /** Read when the editor opens, so drafts made in Tools are current. */
+  /** Read when the editor opens, so drafts made in the Resume tab are current. */
   choices: () => Choice[];
   onSave: (edit: SubmissionEdit) => Promise<boolean>;
 }
