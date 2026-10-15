@@ -145,7 +145,8 @@ export function CoverLetterView({
           <label className="flex items-center gap-1 text-sm">
             Letter length
             <select aria-label="Letter length" value={length} onChange={(event) => setLength(event.target.value as CoverLetterLength)}
-              className="rounded border border-border bg-background px-2 py-1 text-sm">
+              disabled={status === "writing" || status === "checking"}
+              className="rounded-md border border-border bg-background px-2 py-1 text-sm text-foreground">
               <option value="short">Short ({COVER_LETTER_BUDGETS.short} words)</option>
               <option value="standard">Standard ({COVER_LETTER_BUDGETS.standard} words)</option>
               <option value="detailed">Detailed ({COVER_LETTER_BUDGETS.detailed} words)</option>
