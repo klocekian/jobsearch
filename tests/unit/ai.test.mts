@@ -166,7 +166,7 @@ describe("claude (SDK)", () => {
     await failure(ai.streamText(2, { prompt: "x", maxTokens: 400, strictMaxTokens: true }));
     assert.equal(calls[0].body.max_tokens, 400);
     assert.deepEqual(calls[0].body.thinking, { type: "disabled" });
-    assert.deepEqual(calls[0].body.output_config, { effort: "low" });
+    assert.equal(calls[0].body.output_config, undefined);
   });
 
   it("a refusal is rejected", async () => {

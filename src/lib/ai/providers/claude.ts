@@ -47,7 +47,7 @@ export const claudeAdapter: ProviderAdapter = {
     const rawStream = anthropicClient(apiKey).messages.stream({
       model: options.model,
       max_tokens: options.strictMaxTokens ? options.maxTokens ?? MIN_MAX_TOKENS : Math.max(options.maxTokens ?? 0, MIN_MAX_TOKENS),
-      ...(options.strictMaxTokens ? { thinking: { type: "disabled" as const }, output_config: { effort: "low" as const } } : {}),
+      ...(options.strictMaxTokens ? { thinking: { type: "disabled" as const } } : {}),
       system: options.system,
       messages: [{ role: "user", content: options.prompt }],
     });
