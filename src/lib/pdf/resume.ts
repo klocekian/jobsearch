@@ -4,6 +4,7 @@
 
 import type { jsPDF } from "jspdf";
 import type { ResumeData } from "../resume/types";
+import { checkParseFidelity } from "../analysis/parse-fidelity";
 import { PdfBuilder, type PdfTheme, documentFileBase, stripMarkdown } from "./shared";
 
 const md = stripMarkdown;
@@ -71,6 +72,15 @@ export async function buildResumeDoc(data: ResumeData, opts: { template?: PdfThe
   }
 
   return doc;
+}
+
+/** Build and inspect a resume PDF in memory for either preview or export. */
+export async function checkResumePdf(data: ResumeData, opts: { template?: PdfTheme } = {}) {
+  const doc = await buildResumeDoc(data, opts);
+  // pdf.js remains outside the initial browser bundle.
+  const { extractPdfTextFromBuffer } = await import("../pdf");
+  const { rawText } = await extractPdfTextFromBuffer(doc.output("arraybuffer"));
+  return { doc, checks: checkParseFidelity(rawText) };
 }
 
 export async function downloadResumePdf(data: ResumeData, company = "", template: PdfTheme = "classic"): Promise<void> {

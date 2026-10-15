@@ -5,9 +5,8 @@ import { parseResume } from "@/lib/resume/parse";
 import { resumeToMarkdown } from "@/lib/resume/markdown";
 import type { ResumeData } from "@/lib/resume/types";
 import type { ResumeRow } from "@/lib/db/resumes";
-import { buildResumeDoc } from "@/lib/pdf/resume";
+import { checkResumePdf } from "@/lib/pdf/resume";
 import { documentFileBase } from "@/lib/pdf/shared";
-import { checkParseFidelity } from "@/lib/analysis/parse-fidelity";
 import { readyToApply } from "@/lib/analysis/ready-to-apply";
 import { bandForScore } from "@/lib/fitness/schema";
 import { downloadText } from "@/lib/download";
@@ -24,6 +23,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Badge, type BadgeVariant } from "@astryxdesign/core/Badge";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { useConfirm } from "@/hooks/useConfirm";
+import { Spinner } from "@astryxdesign/core/Spinner";
 
 interface ResumeViewProps {
   jobId: number;
@@ -40,6 +40,7 @@ interface ResumeViewProps {
   aiDetection: AiDetection | null;
   fitnessScore?: number | null;
   matchScore?: number | null;
+  onGoToTab?: (tab: "profile" | "resume") => void;
   materials: ContextMaterial[];
   onMaterialsChange: (materials: ContextMaterial[]) => void;
   /** A resume was written: `resume` saved over, or a new one created. */
@@ -50,6 +51,7 @@ interface ResumeViewProps {
 
 type Status = { kind: "idle" | "loading" | "error"; message?: string };
 const READY_BADGE_CLASS = "!h-auto !min-h-7 !py-1 !text-sm";
+const READY_BUTTON_CLASS = "inline-flex rounded-full cursor-pointer transition hover:ring-2 hover:ring-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-70";
 
 export function ResumeView({
   jobId,
@@ -62,6 +64,7 @@ export function ResumeView({
   aiDetection,
   fitnessScore,
   matchScore,
+  onGoToTab,
   materials,
   onMaterialsChange,
   onSaved,
@@ -89,11 +92,13 @@ export function ResumeView({
   const [gen, setGen] = useState<Status>({ kind: "idle" });
   const [exporting, setExporting] = useState<Status>({ kind: "idle" });
   const [pdfChecks, setPdfChecks] = useState<CheckItem[] | null>(null);
-  const pendingPdf = useRef<{ doc: Awaited<ReturnType<typeof buildResumeDoc>>; filename: string } | null>(null);
+  const [pdfChecking, setPdfChecking] = useState(false);
+  const pendingPdf = useRef<{ doc: Awaited<ReturnType<typeof checkResumePdf>>["doc"]; filename: string } | null>(null);
   const [confirmPdf, setConfirmPdf] = useState(false);
   const ready = readyToApply(pdfChecks, { fitness: fitnessScore, match: matchScore, aiBand: aiDetection?.band });
   const fitnessBand = ready.fitness === null ? null : bandForScore(ready.fitness);
   const pdfVariant: BadgeVariant = ready.parseStatus === "pass" ? "success" : ready.parseStatus === "warning" ? "warning" : ready.parseStatus === "fail" ? "error" : "neutral";
+  const pdfLabel = `PDF check: ${ready.parseStatus === "unchecked" ? "not checked" : ready.parseStatus === "pass" ? "passed" : ready.parseStatus === "fail" ? `${ready.failures} issue${ready.failures === 1 ? "" : "s"}` : `${ready.warnings} warning${ready.warnings === 1 ? "" : "s"}`}`;
   const fitnessVariant: BadgeVariant = fitnessBand === null ? "neutral" : fitnessBand === "target" || fitnessBand === "priority target" ? "success" : fitnessBand === "practice" ? "warning" : "error";
   const matchVariant: BadgeVariant = ready.match === null ? "neutral" : ready.match >= 90 ? "success" : ready.match >= 80 ? "warning" : "error";
   const aiVariant: BadgeVariant = ready.aiBand === "low" ? "success" : ready.aiBand === "moderate" ? "warning" : ready.aiBand === "high" ? "error" : "neutral";
@@ -201,28 +206,44 @@ export function ResumeView({
     }
   };
 
+  const runPdfCheck = async () => {
+    setPdfChecking(true);
+    setExporting({ kind: "loading" });
+    clearPdfCheck();
+    try {
+      const data = await structured();
+      const checked = await checkResumePdf(data, { template: pdfTemplate });
+      setPdfChecks(checked.checks);
+      setPdfChecking(false);
+      setExporting({ kind: "idle" });
+      return { ...checked, filename: `${documentFileBase("Resume", data.name, company)}.pdf` };
+    } catch (err: unknown) {
+      setPdfChecking(false);
+      setExporting({ kind: "error", message: err instanceof Error ? err.message : "Failed to build the file." });
+      return null;
+    }
+  };
+
   const download = async (format: "pdf" | "md") => {
+    if (format === "pdf") {
+      const checked = await runPdfCheck();
+      if (!checked) return;
+      try {
+        if (readyToApply(checked.checks).needsConfirmation) {
+          pendingPdf.current = { doc: checked.doc, filename: checked.filename };
+          setConfirmPdf(true);
+        } else {
+          checked.doc.save(checked.filename);
+        }
+      } catch (err: unknown) {
+        setExporting({ kind: "error", message: err instanceof Error ? err.message : "Failed to save the file." });
+      }
+      return;
+    }
     setExporting({ kind: "loading" });
     try {
       const data = await structured();
-      if (format === "pdf") {
-        clearPdfCheck();
-        const doc = await buildResumeDoc(data, { template: pdfTemplate });
-        // pdf.js remains outside the initial browser bundle.
-        const { extractPdfTextFromBuffer } = await import("@/lib/pdf");
-        const { rawText } = await extractPdfTextFromBuffer(doc.output("arraybuffer"));
-        const checks = checkParseFidelity(rawText);
-        setPdfChecks(checks);
-        const filename = `${documentFileBase("Resume", data.name, company)}.pdf`;
-        if (readyToApply(checks).needsConfirmation) {
-          pendingPdf.current = { doc, filename };
-          setConfirmPdf(true);
-        } else {
-          doc.save(filename);
-        }
-      } else {
-        downloadText(`${documentFileBase("Resume", data.name, company)}.md`, resumeToMarkdown(data));
-      }
+      downloadText(`${documentFileBase("Resume", data.name, company)}.md`, resumeToMarkdown(data));
       setExporting({ kind: "idle" });
     } catch (err: unknown) {
       setExporting({ kind: "error", message: err instanceof Error ? err.message : "Failed to build the file." });
@@ -305,10 +326,24 @@ export function ResumeView({
       <div className="rounded-lg border border-border bg-surface px-4 py-3 text-sm" aria-label="Ready to apply status">
         <h3 className="mb-2 font-semibold text-foreground">Ready to apply</h3>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={pdfVariant} className={READY_BADGE_CLASS} label={`PDF check: ${ready.parseStatus === "unchecked" ? "not checked" : ready.parseStatus === "pass" ? "passed" : ready.parseStatus === "fail" ? `${ready.failures} issue${ready.failures === 1 ? "" : "s"}` : `${ready.warnings} warning${ready.warnings === 1 ? "" : "s"}`}`} />
-          <Badge variant={fitnessVariant} className={READY_BADGE_CLASS} label={`Fitness (last analysis): ${ready.fitness === null ? "not checked" : `${ready.fitness}/10`}`} />
-          <Badge variant={matchVariant} className={READY_BADGE_CLASS} label={`Match (last analysis): ${ready.match === null ? "not checked" : `${ready.match}/100`}`} />
-          <Badge variant={aiVariant} className={READY_BADGE_CLASS} label={`AI signal (last analysis): ${ready.aiBand ?? "not checked"}`} />
+          <button type="button" className={READY_BUTTON_CLASS} onClick={runPdfCheck} disabled={exporting.kind === "loading"} aria-label={pdfLabel}>
+            <Badge variant={pdfVariant} className={READY_BADGE_CLASS} icon={pdfChecking ? <Spinner size="sm" shade="inherit" aria-hidden="true" /> : undefined} label={pdfLabel} />
+          </button>
+          {ready.fitness === null && onGoToTab ? (
+            <button type="button" className={READY_BUTTON_CLASS} onClick={() => onGoToTab("profile")} aria-label="Fitness (last analysis): not checked">
+              <Badge variant={fitnessVariant} className={READY_BADGE_CLASS} label="Fitness (last analysis): not checked" />
+            </button>
+          ) : <Badge variant={fitnessVariant} className={READY_BADGE_CLASS} label={`Fitness (last analysis): ${ready.fitness === null ? "not checked" : `${ready.fitness}/10`}`} />}
+          {ready.match === null && onGoToTab ? (
+            <button type="button" className={READY_BUTTON_CLASS} onClick={() => onGoToTab("resume")} aria-label="Match (last analysis): not checked">
+              <Badge variant={matchVariant} className={READY_BADGE_CLASS} label="Match (last analysis): not checked" />
+            </button>
+          ) : <Badge variant={matchVariant} className={READY_BADGE_CLASS} label={`Match (last analysis): ${ready.match === null ? "not checked" : `${ready.match}/100`}`} />}
+          {ready.aiBand === null && onGoToTab ? (
+            <button type="button" className={READY_BUTTON_CLASS} onClick={() => onGoToTab("resume")} aria-label="AI signal (last analysis): not checked">
+              <Badge variant={aiVariant} className={READY_BADGE_CLASS} label="AI signal (last analysis): not checked" />
+            </button>
+          ) : <Badge variant={aiVariant} className={READY_BADGE_CLASS} label={`AI signal (last analysis): ${ready.aiBand ?? "not checked"}`} />}
         </div>
         {pdfChecks?.some((item) => item.status === "warning") && (
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-700 dark:text-amber-400">

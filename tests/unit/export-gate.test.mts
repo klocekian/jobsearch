@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { checkParseFidelity } from "@/lib/analysis/parse-fidelity";
 import { readyToApply } from "@/lib/analysis/ready-to-apply";
-import { buildResumeDoc } from "@/lib/pdf/resume";
+import { buildResumeDoc, checkResumePdf } from "@/lib/pdf/resume";
 import { extractPdfTextFromBuffer } from "@/lib/pdf";
 import type { ResumeData } from "@/lib/resume/types";
 
@@ -39,6 +39,14 @@ describe("PDF export gate", () => {
       assert.equal(result.parseStatus, template === "classic" ? "warning" : "pass");
     });
   }
+
+  it("checks the same in-memory PDF that remains available for export", async () => {
+    const { doc, checks } = await checkResumePdf(resume, { template: "lucid" });
+    const { rawText } = await extractPdfTextFromBuffer(doc.output("arraybuffer"));
+    assert.deepEqual(checks, checkParseFidelity(rawText));
+    assert.match(rawText, /Ada Lovelace/);
+    assert.equal(readyToApply(checks).parseStatus, "pass");
+  });
 
   it("shows warnings without requiring confirmation", () => {
     const result = readyToApply([{ status: "warning", message: "Review heading spacing." }]);

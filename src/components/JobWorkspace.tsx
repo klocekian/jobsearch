@@ -344,6 +344,7 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
                   aiDetection={aiDetection.data}
                   fitnessScore={fitness.saved?.score}
                   matchScore={analyzed?.report.score}
+                  onGoToTab={setRightTab}
                   materials={materials}
                   onMaterialsChange={setMaterials}
                   onSaved={onResumeSaved}
