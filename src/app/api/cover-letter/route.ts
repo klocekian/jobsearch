@@ -1,16 +1,26 @@
+import { NextResponse } from "next/server";
 import { withUser } from "@/lib/api-auth";
-import { aiErrorResponse, parseBody, textStreamResponse } from "@/lib/api-response";
-import { CoverLetterInputSchema, streamCoverLetter } from "@/lib/writing/cover-letter";
-
-// Runs server-side so API keys never reach the browser.
+import { aiErrorResponse, parseBody } from "@/lib/api-response";
+import { CoverLetterInputSchema, aiCoverLetterModel, checkCoverLetter, coverLetterPrompt, generateCoverLetter } from "@/lib/writing/cover-letter";
 
 export const runtime = "nodejs";
 
 export const POST = withUser(async (request, userId) => {
   const body = await parseBody(request, CoverLetterInputSchema);
   if (body.error) return body.error;
+  const input = body.data;
+  const model = (options: Parameters<typeof aiCoverLetterModel>[1]) => aiCoverLetterModel(userId, options);
   try {
-    return textStreamResponse(await streamCoverLetter(userId, body.data));
+    if (input.mode === "draft") {
+      return NextResponse.json({ text: await model(coverLetterPrompt(input)) });
+    }
+    if (input.mode === "check") {
+      if (!input.currentText?.trim()) {
+        return NextResponse.json({ error: "A letter is required to check." }, { status: 400 });
+      }
+      return NextResponse.json(await checkCoverLetter(input.currentText, input.length, model, input.tighten, input));
+    }
+    return NextResponse.json(await generateCoverLetter(input, model));
   } catch (err: unknown) {
     return aiErrorResponse(err, "Failed to generate the cover letter.");
   }

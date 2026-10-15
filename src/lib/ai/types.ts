@@ -68,7 +68,10 @@ export interface GenerateTextOptions {
   model?: string;
 }
 
-export type StreamTextOptions = GenerateTextOptions;
+export interface StreamTextOptions extends GenerateTextOptions {
+  /** Honor the caller's output cap even for providers with a larger default floor. */
+  strictMaxTokens?: boolean;
+}
 
 export interface GenerateStructuredOptions<T> extends GenerateTextOptions {
   schema: z.ZodType<T>;

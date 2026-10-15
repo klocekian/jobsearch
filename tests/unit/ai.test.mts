@@ -161,6 +161,14 @@ describe("claude (SDK)", () => {
     assert.ok((calls[0].body.max_tokens ?? 0) >= 16000);
   });
 
+  it("honors a strict streaming token cap for short writing", async () => {
+    handler = () => json({ type: "error", error: { type: "invalid_request_error", message: "probe" } }, 400);
+    await failure(ai.streamText(2, { prompt: "x", maxTokens: 400, strictMaxTokens: true }));
+    assert.equal(calls[0].body.max_tokens, 400);
+    assert.deepEqual(calls[0].body.thinking, { type: "disabled" });
+    assert.deepEqual(calls[0].body.output_config, { effort: "low" });
+  });
+
   it("a refusal is rejected", async () => {
     handler = () => message([], "refusal");
     const err = await failure(ai.generateStructured(2, opts));

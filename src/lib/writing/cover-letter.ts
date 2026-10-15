@@ -1,9 +1,8 @@
 import { z } from "zod";
-import { streamText } from "@/lib/ai";
-import { AI_TELL_WORDS } from "./ai-tells";
-
-// Cover letter generation. Grounds the letter in the resume + job posting and,
-// when provided, the candidate's stated interests — and forbids inventing experience.
+import { streamText, type StreamTextOptions } from "@/lib/ai";
+import { AI_TELL_CATALOG } from "./ai-tells";
+import { CoverLetterLengthSchema, COVER_LETTER_BUDGETS, type CoverLetterLength } from "./cover-letter-length";
+import { countWords, lintProse, trimToWordBudget, type ProseHit } from "./lint-prose";
 
 export const CoverLetterInputSchema = z.object({
   resumeText: z.string().min(1).max(40_000),
@@ -12,45 +11,93 @@ export const CoverLetterInputSchema = z.object({
   jobTitle: z.string().max(200).default(""),
   interests: z.string().max(4_000).default(""),
   context: z.string().max(40_000).default(""),
+  length: CoverLetterLengthSchema.default("standard"),
+  mode: z.enum(["full", "draft", "check"]).default("full"),
+  currentText: z.string().max(40_000).optional(),
+  tighten: z.boolean().optional(),
 });
-
 export type CoverLetterInput = z.infer<typeof CoverLetterInputSchema>;
+export type CoverLetterModel = (options: StreamTextOptions) => Promise<string>;
 
-const SYSTEM = [
-  "You are an expert career writer helping a candidate write a cover letter for a specific job.",
-  "Write in the candidate's own voice: first person, warm but professional, specific, and free of clichés (no \"I am writing to express my interest\", \"team player\", \"results-driven\", \"fast-paced environment\").",
-  "Ground every claim in the resume provided. Never invent employers, titles, metrics, or skills the resume does not support. If you reference an achievement, it must appear in the resume.",
-  "The letter must do two things: (1) articulate concretely why this candidate is a strong match for THIS role, mapping their real experience to the job's stated requirements; and (2) articulate what about this specific job and company genuinely connects to the candidate's interests.",
-  "If the candidate provided a note about their interests, use it as the basis for the interest section. If they did not, infer plausible professional interest from the overlap between their resume and the posting, framed as what the role offers, not as invented personal anecdotes.",
-  "If the candidate provided additional context materials (brag docs, project write-ups, etc.), you may draw on them as real, supported background — they count as grounding alongside the resume. Still never invent anything beyond what the resume and these materials support.",
-  // --- Style constraints: avoid AI tells ---
-  "PUNCTUATION: Never use em-dashes (—) or en-dashes (–). Use commas, periods, colons, or parentheses instead. Do not use a dash where a comma or period would work.",
-  "Do NOT use these AI-tell sentence patterns: the negative-parallelism setup (\"it's not just X, it's Y\" / \"not only... but also\"); the rule-of-three triad (three parallel items in a row for rhythm); openers like \"What excites me most\", \"I'm thrilled/excited to\", \"I'm passionate about\", \"At the intersection of\", \"In today's ever-evolving/fast-paced...\".",
-  `Avoid AI-tell vocabulary: ${AI_TELL_WORDS.join(", ")}, spearhead, navigate the landscape, deeply, truly, genuinely (as filler), moreover, furthermore. Avoid hollow intensifiers.`,
-  "Vary sentence structure and length; do not begin consecutive sentences or paragraphs the same way (e.g. not every sentence starting with \"I\"). Write plainly and concretely, the way a thoughtful person actually writes.",
-  "Length: 250-400 words, 3-4 short paragraphs. Output ONLY the cover letter body text: no salutation block with addresses, no date, no markdown, no preamble, and no sign-off name placeholder beyond a simple closing like \"Sincerely,\".",
-].join("\n");
+const hardBans = AI_TELL_CATALOG.filter((entry) => entry.severity === "hard")
+  .map((entry) => entry.matcher instanceof RegExp ? entry.matcher.source : entry.matcher.join(", "))
+  .join("; ");
 
-function buildPrompt({ company, jobTitle, jobText, resumeText, interests, context }: CoverLetterInput): string {
-  return [
-    `Target role: ${jobTitle || "(see posting)"}${company ? ` at ${company}` : ""}`,
-    "",
-    "=== JOB POSTING ===",
-    jobText,
-    "",
-    "=== CANDIDATE RESUME ===",
-    resumeText,
-    "",
-    context.trim() ? `=== CANDIDATE CONTEXT MATERIALS ===\n${context.trim()}\n` : "",
-    interests.trim()
-      ? `=== WHAT THE CANDIDATE SAYS INTERESTS THEM ABOUT THIS ROLE ===\n${interests.trim()}`
-      : "(The candidate did not provide a note about their interests. Infer professional interest from the resume/posting overlap without fabricating personal details.)",
-    "",
-    "Write the cover letter now.",
+export function coverLetterPrompt(input: CoverLetterInput): StreamTextOptions {
+  const budget = COVER_LETTER_BUDGETS[input.length];
+  const system = [
+    "Write a cover letter for this specific job in the candidate's first-person voice.",
+    "Ground every claim in the resume or supplied context materials. Never invent employers, titles, metrics, skills, achievements, or personal details. An achievement must appear in those materials.",
+    `Use at most ${budget} words in exactly 3 short paragraphs. Output only the letter body, without addresses, date, markdown, salutation, or sign-off name.`,
+    "Paragraph 1: open with the point and why this candidate fits THIS role, mapped to one or two stated requirements. No warm-up.",
+    "Paragraph 2: give concrete evidence: one or two things the candidate actually built, fixed, or decided, with numbers or system names that appear in the resume.",
+    "Paragraph 3: use one or two plain sentences about interest in the role or company, then one plain next-step sentence. If no interest note is supplied, infer only professional interest from the resume and posting overlap; invent no personal story.",
+    "Use plain active first-person verbs. Prefer specifics over generalities. Mix long and short sentences; contractions are fine. No rhetorical questions or reflexive triads.",
+    "Never use em or en dashes as prose punctuation. Use commas, periods, colons, or parentheses.",
+    `Avoid these catalogued hard tells (literal words/phrases or patterns): ${hardBans}.`,
   ].join("\n");
+  const prompt = [
+    `Target role: ${input.jobTitle || "(see posting)"}${input.company ? ` at ${input.company}` : ""}`,
+    "=== JOB POSTING ===", input.jobText,
+    "=== CANDIDATE RESUME ===", input.resumeText,
+    input.context.trim() ? `=== CANDIDATE CONTEXT MATERIALS ===\n${input.context.trim()}` : "",
+    input.interests.trim() ? `=== CANDIDATE INTEREST NOTE ===\n${input.interests.trim()}` : "",
+    `Write the ${budget}-word maximum cover letter now.`,
+  ].filter(Boolean).join("\n\n");
+  return { system, prompt, maxTokens: budget * 2, strictMaxTokens: true };
 }
 
-export async function streamCoverLetter(userId: number, input: CoverLetterInput): Promise<ReadableStream<Uint8Array>> {
-  const { stream } = await streamText(userId, { system: SYSTEM, prompt: buildPrompt(input), maxTokens: 2048 });
-  return stream;
+export function needsRepair({ wordCount, budget, hardCount, softCount }: { wordCount: number; budget: number; hardCount: number; softCount: number }): boolean {
+  return wordCount > budget * 1.1 || hardCount > 0 || softCount >= 3;
+}
+
+export interface CoverLetterResult {
+  text: string;
+  wordCount: number;
+  budget: number;
+  repaired: boolean;
+  remainingHits: Pick<ProseHit, "id" | "text" | "hint">[];
+  trimCouldNotFit: boolean;
+}
+
+export async function checkCoverLetter(text: string, length: CoverLetterLength, model: CoverLetterModel, tighten = false, grounding?: { resumeText: string; context: string; interests: string }): Promise<CoverLetterResult> {
+  const budget = COVER_LETTER_BUDGETS[length];
+  const first = lintProse(text, { strict: true });
+  const repair = tighten || needsRepair({ wordCount: first.wordCount, budget, hardCount: first.hardCount, softCount: first.softCount });
+  let finalText = text;
+  if (repair) {
+    const flagged = first.hits.map((hit) => `"${hit.text}" (${hit.hint})`).join("; ") || "No tell spans; shorten the letter.";
+    finalText = await model({
+      system: `Repair this cover letter. Return the full corrected letter body in exactly 3 short paragraphs and at most ${budget} words. Preserve facts and the candidate's meaning. Use only the resume, supplied context materials, and candidate interest note as evidence. The draft is not evidence; remove unsupported claims. Never invent facts. Use plain prose without em or en dashes.`,
+      prompt: `${grounding ? `=== CANDIDATE RESUME ===\n${grounding.resumeText}\n\n=== CANDIDATE CONTEXT MATERIALS ===\n${grounding.context}\n\n=== CANDIDATE INTEREST NOTE ===\n${grounding.interests}\n\n` : ""}Flagged spans and hints: ${flagged}\n\nOriginal draft:\n${text}\n\nReturn the full corrected letter, at most ${budget} words.`,
+      maxTokens: budget * 2,
+      strictMaxTokens: true,
+    });
+  }
+  let trimCouldNotFit = false;
+  if (countWords(finalText) > budget) {
+    const trimmed = trimToWordBudget(finalText, budget);
+    if (trimmed) finalText = trimmed;
+    else trimCouldNotFit = true;
+  }
+  const remaining = lintProse(finalText, { strict: true });
+  return {
+    text: finalText,
+    wordCount: remaining.wordCount,
+    budget,
+    repaired: repair,
+    remainingHits: [...remaining.hits].sort((a, b) => (a.severity === b.severity ? a.start - b.start : a.severity === "hard" ? -1 : 1))
+      .map(({ id, text, hint }) => ({ id, text, hint })),
+    trimCouldNotFit,
+  };
+}
+
+export async function aiCoverLetterModel(userId: number, options: StreamTextOptions): Promise<string> {
+  const { stream } = await streamText(userId, options);
+  return new Response(stream).text();
+}
+
+export async function generateCoverLetter(input: CoverLetterInput, model: CoverLetterModel): Promise<CoverLetterResult> {
+  const draft = await model(coverLetterPrompt(input));
+  return checkCoverLetter(draft, input.length, model, false, input);
 }
