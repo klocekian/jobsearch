@@ -39,6 +39,8 @@ interface ResumeViewProps {
   missingSkills: string[];
   /** AI-authorship tells detected, so the rewrite can target and remove them. */
   aiDetection: AiDetection | null;
+  aiDetectionSource?: "assessed" | "quick";
+  aiDetectionPending?: boolean;
   fitnessScore?: number | null;
   matchScore?: number | null;
   onGoToTab?: (tab: "profile" | "resume") => void;
@@ -63,6 +65,8 @@ export function ResumeView({
   jobTitle,
   missingSkills,
   aiDetection,
+  aiDetectionSource,
+  aiDetectionPending,
   fitnessScore,
   matchScore,
   onGoToTab,
@@ -106,6 +110,8 @@ export function ResumeView({
   const pdfLabel = pdfChecking ? "PDF check: checking…" : `PDF check: ${ready.parseStatus === "unchecked" ? "not checked" : ready.parseStatus === "pass" ? "passed" : ready.parseStatus === "fail" ? `${ready.failures} issue${ready.failures === 1 ? "" : "s"}` : `${ready.warnings} warning${ready.warnings === 1 ? "" : "s"}`}`;
   const fitnessVariant: BadgeVariant = fitnessBand === null ? "neutral" : fitnessBand === "target" || fitnessBand === "priority target" ? "success" : fitnessBand === "practice" ? "warning" : "error";
   const matchVariant: BadgeVariant = ready.match === null ? "neutral" : ready.match >= 90 ? "success" : ready.match >= 80 ? "warning" : "error";
+  const aiSuffix = aiDetectionPending ? " (updating…)" : aiDetectionSource === "quick" ? " (quick check)" : aiDetectionSource === "assessed" ? " (AI assessed)" : "";
+  const aiLabel = `AI signal (last analysis): ${ready.aiBand ?? "not checked"}${aiSuffix}`;
   const aiVariant: BadgeVariant = ready.aiBand === "low" ? "success" : ready.aiBand === "moderate" ? "warning" : ready.aiBand === "high" ? "error" : "neutral";
   const hasInteractiveChip = exporting.kind !== "loading" || Boolean(onGoToTab && (ready.fitness === null || ready.match === null || ready.aiBand === null));
   const clearPdfCheck = () => {
@@ -378,11 +384,11 @@ export function ResumeView({
             </button>
           ) : <Badge variant={matchVariant} className={READY_BADGE_CLASS} label={`Match (last analysis): ${ready.match === null ? "not checked" : `${ready.match}/100`}`} />}
           {ready.aiBand === null && onGoToTab ? (
-            <button type="button" className={READY_BUTTON_CLASS} onClick={() => onGoToTab("resume")} aria-label="AI signal (last analysis): not checked. Go to Resume tab">
-              <Badge variant={aiVariant} className={READY_BADGE_CLASS} label="AI signal (last analysis): not checked" />
+            <button type="button" className={READY_BUTTON_CLASS} onClick={() => onGoToTab("resume")} aria-label={aiLabel}>
+              <Badge variant={aiVariant} className={READY_BADGE_CLASS} label={aiLabel} />
               <ChevronRightIcon className="h-4 w-4 shrink-0 text-accent" />
             </button>
-          ) : <Badge variant={aiVariant} className={READY_BADGE_CLASS} label={`AI signal (last analysis): ${ready.aiBand ?? "not checked"}`} />}
+          ) : <Badge variant={aiVariant} className={READY_BADGE_CLASS} label={aiLabel} aria-label={aiLabel} />}
         </div>
         {hasInteractiveChip && <p className="mt-2 text-sm text-muted-foreground">Click a chip to run the PDF check or jump to the tab that fills it in.</p>}
         {pdfChecks?.some((item) => item.status === "warning") && (

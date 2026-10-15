@@ -310,6 +310,8 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
                   jobTitle={job.title}
                   missingSkills={analyzed?.report.highlights.missing ?? []}
                   aiDetection={aiDetection.data}
+                  aiDetectionSource={aiDetection.source}
+                  aiDetectionPending={aiDetection.pending}
                   fitnessScore={fitness.saved?.score}
                   matchScore={analyzed?.report.score}
                   onGoToTab={goToAnalysisTab}

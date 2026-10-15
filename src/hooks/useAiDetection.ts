@@ -1,49 +1,69 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { apiSend } from "@/lib/api-client";
 import { loadAiDetection, saveAiDetection } from "@/lib/storage";
 import type { AiDetection, MatchReport } from "@/lib/analysis/types";
 import type { AiDetectionState } from "@/components/MatchReportView";
 
-/**
- * AI-authorship detection for the analyzed resume: the cached result if
- * present, otherwise /api/ai-detection, falling back to the heuristic
- * detection already in the match report until (or unless) that answers.
- */
-export function useAiDetection(analyzed: { report: MatchReport; resumeText: string } | null): AiDetectionState {
-  const [asyncAiDetection, setAsyncAiDetection] = useState<{ text: string; data: AiDetection } | null>(null);
+export function pickAiDetection({ assessed, cached, previousAssessed, heuristic, pending }: {
+  assessed: AiDetection | null;
+  cached: AiDetection | null;
+  previousAssessed: AiDetection | null;
+  heuristic: AiDetection;
+  pending: boolean;
+}): AiDetectionState {
+  const current = assessed ?? cached;
+  if (current) return { status: "done", data: current, source: "assessed", pending: false };
+  if (pending && previousAssessed) return { status: "done", data: previousAssessed, source: "assessed", pending: true };
+  return { status: "done", data: heuristic, source: "quick", pending };
+}
 
-  const aiDetection = useMemo<AiDetectionState>(() => {
-    if (!analyzed) return { status: "loading", data: null };
-    const text = analyzed.resumeText;
-    if (asyncAiDetection && asyncAiDetection.text === text) {
-      return { status: "done", data: asyncAiDetection.data };
-    }
-    const cached = typeof window !== "undefined" ? loadAiDetection(text) : null;
-    if (cached) return { status: "done", data: cached };
-    return { status: "done", data: analyzed.report.aiDetection };
-  }, [analyzed, asyncAiDetection]);
+/** AI assessment for the current text, with the last assessment held during updates. */
+export function useAiDetection(analyzed: { report: MatchReport; resumeText: string } | null): AiDetectionState {
+  const [lastAssessed, setLastAssessed] = useState<{ text: string; data: AiDetection } | null>(null);
+  const [request, setRequest] = useState<{ text: string; status: "pending" | "done" | "failed" } | null>(null);
+  const text = analyzed?.resumeText;
+  const cached = text !== undefined && typeof window !== "undefined" ? loadAiDetection(text) : null;
 
   useEffect(() => {
-    if (!analyzed) return;
-    const text = analyzed.resumeText;
-    const cached = typeof window !== "undefined" ? loadAiDetection(text) : null;
-    if (cached) return;
-
+    if (text === undefined) return;
     let active = true;
+    const stored = loadAiDetection(text);
+    if (stored) {
+      queueMicrotask(() => {
+        if (active) setLastAssessed({ text, data: stored });
+      });
+      return () => { active = false; };
+    }
+
+    queueMicrotask(() => {
+      if (active) setRequest({ text, status: "pending" });
+    });
     apiSend<{ confidence?: number; band?: string; patterns?: unknown }>("/api/ai-detection", "POST", { resumeText: text })
       .then((d) => {
         if (!active) return;
         if (d && typeof d.confidence === "number" && Array.isArray(d.patterns)) {
           const det = d as unknown as AiDetection;
           saveAiDetection(text, det);
-          setAsyncAiDetection({ text, data: det });
+          setLastAssessed({ text, data: det });
+          setRequest({ text, status: "done" });
+        } else {
+          setRequest({ text, status: "failed" });
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setRequest({ text, status: "failed" });
+      });
     return () => {
       active = false;
     };
-  }, [analyzed]);
+  }, [text]);
 
-  return aiDetection;
+  if (!analyzed) return { status: "loading", data: null, pending: false };
+  return pickAiDetection({
+    assessed: lastAssessed?.text === text ? lastAssessed?.data ?? null : null,
+    cached,
+    previousAssessed: lastAssessed?.text !== text ? lastAssessed?.data ?? null : null,
+    heuristic: analyzed.report.aiDetection,
+    pending: !cached && (request?.text !== text || request?.status === "pending"),
+  });
 }
