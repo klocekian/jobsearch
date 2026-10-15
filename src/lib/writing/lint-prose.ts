@@ -1,9 +1,10 @@
 import { sentences, wordCount } from "../analysis/text";
-import { AI_TELL_CATALOG, type AiTell, type AiTellKind } from "./ai-tells";
+import { AI_TELL_CATALOG, type AiTell, type AiTellKind, type AiTellSeverity } from "./ai-tells";
 
 export interface ProseHit {
   id: string;
   kind: AiTellKind;
+  severity: AiTellSeverity;
   text: string;
   start: number;
   end: number;
@@ -41,9 +42,12 @@ function matches(text: string, entry: AiTell): ProseHit[] {
   for (const pattern of patterns) {
     for (const match of text.matchAll(pattern)) {
       if (entry.id === "prose-dash" && headerDash(text, match.index)) continue;
+      if (entry.id === "from-to-sweep" && (/[A-Z]/.test(match[1][0]) || /[A-Z]/.test(match[2][0]))) continue;
+      if (entry.id === "rule-of-three" && match.slice(1, 4).some((item) => /(?:^|\s)[A-Z]|\d|\./.test(item))) continue;
       hits.push({
         id: entry.id,
         kind: entry.kind,
+        severity: entry.severity,
         text: match[0],
         start: match.index,
         end: match.index + match[0].length,
@@ -60,7 +64,7 @@ export function countWords(text: string): number {
   return wordCount(text);
 }
 
-/** Keep the longest prefix ending at sentence punctuation within the budget. */
+/** Keep the longest complete-sentence prefix within the budget; callers must handle an empty result when no sentence fits. */
 export function trimToWordBudget(text: string, maxWords: number): string {
   if (countWords(text) <= maxWords) return text;
   if (maxWords <= 0) return "";
@@ -79,13 +83,20 @@ export function lintProse(text: string, opts: LintProseOptions = {}) {
     .map((item) => ({
       id: "extra-banned",
       kind: "phrase",
+      severity: "hard",
       matcher: [item],
       reason: "This wording is on the user's never-list.",
       hint: "Use the user's preferred wording or state the point directly.",
     }));
   const hits = [...AI_TELL_CATALOG, ...extra].flatMap((entry) => {
     const found = matches(text, entry);
-    return entry.kind === "structure" && !opts.strict && found.length < 2 ? [] : found;
+    return entry.severity === "soft" && !opts.strict && found.length < 2 ? [] : found;
   }).sort((a, b) => a.start - b.start || b.end - a.end);
-  return { hits, wordCount: countWords(text), sentenceCount: sentences(text).length };
+  return {
+    hits,
+    hardCount: hits.filter((hit) => hit.severity === "hard").length,
+    softCount: hits.filter((hit) => hit.severity === "soft").length,
+    wordCount: countWords(text),
+    sentenceCount: sentences(text).length,
+  };
 }

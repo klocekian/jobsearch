@@ -52,7 +52,7 @@ test("strict mode covers the structural pattern family", () => {
     ["isnt-about-its", "This isn't about speed, it's about accuracy."],
     ["from-to-sweep", "The work ran from design to delivery."],
     ["whether-or", "Whether you're new or experienced, the page is clear."],
-    ["rule-of-three", "We plan, build, and ship."],
+    ["rule-of-three", "The plan needs clarity, speed, and ownership."],
     ["rhetorical-question", "Why would anyone wait for another meeting?"],
   ] as const;
   for (const [id, sample] of cases) {
@@ -70,6 +70,40 @@ test("extra banned phrases are literal, case-insensitive, and bounded", () => {
   const result = lintProse("We used Blue Lantern. The Blue Lanterns followed.", { extraBanned: ["blue lantern", ""] });
   assert.equal(result.hits.filter((hit) => hit.id === "extra-banned").length, 1);
   assert.equal(result.hits.find((hit) => hit.id === "extra-banned")?.text, "Blue Lantern");
+  assert.equal(result.hits.find((hit) => hit.id === "extra-banned")?.severity, "hard");
+});
+
+test("tool lists and named flows are exempt from soft structural patterns", () => {
+  const samples = [
+    "We used NovaKit, BetaGrid, and Cloud3.",
+    "The stack includes ZEN, QL, and NX.",
+    "The versions are atlas.2, beacon.3, and comet.4.",
+    "Records flowed from NovaKit to BetaGrid.",
+    "The team moved data from atlas to Cloud3.",
+  ];
+  for (const sample of samples) {
+    const hits = lintProse(sample, { strict: true }).hits;
+    assert.equal(hits.filter((hit) => hit.id === "rule-of-three" || hit.id === "from-to-sweep").length, 0, sample);
+  }
+  assert.equal(lintProse("The plan needs clarity, speed, and ownership.", { strict: true })
+    .hits.filter((hit) => hit.id === "rule-of-three").length, 1);
+  assert.equal(lintProse("The work ran from design to delivery.", { strict: true })
+    .hits.filter((hit) => hit.id === "from-to-sweep").length, 1);
+});
+
+test("severity counts separate hard tells from repeated or strict soft tells", () => {
+  const sample = "We built a proven track record. The local view is deeply nested. " +
+    "It is easier to audit deeply nested views. The plan needs clarity, speed, and ownership.";
+  const defaultResult = lintProse(sample);
+  assert.equal(defaultResult.hardCount, 1);
+  assert.equal(defaultResult.softCount, 2);
+  assert.equal(defaultResult.hits.filter((hit) => hit.id === "ambiguous-deeply").length, 2);
+  const strictResult = lintProse(sample, { strict: true });
+  assert.equal(strictResult.hardCount, 1);
+  assert.equal(strictResult.softCount, 3);
+  assert.equal(strictResult.hits.find((hit) => hit.id === "rule-of-three")?.severity, "soft");
+  assert.equal(lintProse("The platform has a deeply nested view.").softCount, 0);
+  assert.equal(lintProse("This is not just a chart but a plan.").hardCount, 1);
 });
 
 test("word-budget trimming keeps complete sentences", () => {
