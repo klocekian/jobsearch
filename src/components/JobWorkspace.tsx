@@ -35,10 +35,10 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 
-type RightTab = "profile" | "resume" | "application" | "tools";
+type RightTab = "profile" | "resume" | "application" | "candidate";
 type MobilePane = "posting" | "analysis";
 type AppSubTab = "notes" | "submission";
-type ToolsSubTab = "profile" | "resume" | "cover";
+type ResumeSubTab = "analysis" | "edit" | "cover";
 
 export function JobWorkspace({ jobId }: { jobId: number }) {
   const router = useRouter();
@@ -58,7 +58,7 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
   const [leftTab, setLeftTab] = useState<LeftTab>("posting");
   const [rightTab, setRightTab] = useState<RightTab>("profile");
   const [appSubTab, setAppSubTab] = useState<AppSubTab>("notes");
-  const [toolsSubTab, setToolsSubTab] = useState<ToolsSubTab>("profile");
+  const [resumeSubTab, setResumeSubTab] = useState<ResumeSubTab>("analysis");
   const isMobile = useMediaQuery("(max-width: 767px)");
   const [mobilePane, setMobilePane] = useState<MobilePane>("posting");
   const { splitPct, containerRef, onDragStart } = useSplitPane();
@@ -91,6 +91,7 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
 
   const runAnalysis = () => {
     if (!match.run()) return;
+    setResumeSubTab("analysis");
     setRightTab("resume");
   };
 
@@ -104,9 +105,14 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
     setAnalyzing(false);
   };
 
-  const openTool = (tool: ToolsSubTab) => {
-    setToolsSubTab(tool);
-    setRightTab("tools");
+  const openResumeEdit = () => {
+    setResumeSubTab("edit");
+    setRightTab("resume");
+  };
+
+  const goToAnalysisTab = (tab: "profile" | "resume") => {
+    if (tab === "resume") setResumeSubTab("analysis");
+    setRightTab(tab);
   };
 
   const updateStatus = useCallback(async (newStatus: string) => {
@@ -191,7 +197,7 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
     if (await attempt(() => apiSend(`/api/jobs/${jobId}/submissions/${sid}`, "DELETE"), "Could not remove the submission.")) fetchJob();
   };
 
-  // Tools › Resume saved over the picked resume, or as a new one: pick it.
+  // Resume › Edit & export saved over the picked resume, or as a new one: pick it.
   const onResumeSaved = (row: ResumeRow, isNew: boolean) => {
     setSavedResumes((prev) => (isNew ? [...prev, row] : prev.map((r) => (r.id === row.id ? row : r))));
     setResumeText(row.content);
@@ -232,7 +238,7 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
       <Tab value="profile" label={fitness.saved ? `Profile (${fitness.saved.score}/10)` : "Profile"} />
       <Tab value="resume" label={analyzed ? `Resume (${analyzed.report.score}/100)` : "Resume"} />
       <Tab value="application" label={submissions.length > 0 ? `Application (${submissions.length})` : "Application"} />
-      <Tab value="tools" label="Tools" />
+      <Tab value="candidate" label="Candidate profile" />
     </TabList>
   );
 
@@ -257,27 +263,81 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
             fitness={fitness}
             withAi={withAi}
             onWithAiChange={setWithAi}
-            onEditProfile={() => openTool("profile")}
+            onEditProfile={() => setRightTab("candidate")}
           />
         </div>
       )}
 
       {rightTab === "resume" && (
         <div className="space-y-4">
-          <MatchTab
-            job={job}
-            match={match}
-            aiDetection={aiDetection}
-            resumes={savedResumes}
-            resumeText={resumeText}
-            onPickResume={setResumeText}
-            onResumeAdded={(r) => { setSavedResumes(prev => [...prev, r]); setResumeText(r.content); }}
-            withAi={withAi}
-            onWithAiChange={setWithAi}
-            analyzing={analyzing}
-            onAnalyze={() => (withAi ? runUnifiedAnalysis() : runAnalysis())}
-            onEdit={() => openTool("resume")}
-          />
+          <div className="max-w-full overflow-x-auto">
+            <SegmentedControl value={resumeSubTab} onChange={(v) => setResumeSubTab(v as ResumeSubTab)} label="Resume view" size="sm">
+              <SegmentedControlItem value="analysis" label="Analysis" />
+              <SegmentedControlItem value="edit" label="Edit & export" />
+              <SegmentedControlItem value="cover" label="Cover letter" />
+            </SegmentedControl>
+          </div>
+
+          {resumeSubTab === "analysis" && (
+            <MatchTab
+              job={job}
+              match={match}
+              aiDetection={aiDetection}
+              resumes={savedResumes}
+              resumeText={resumeText}
+              onPickResume={setResumeText}
+              onResumeAdded={(r) => { setSavedResumes(prev => [...prev, r]); setResumeText(r.content); }}
+              withAi={withAi}
+              onWithAiChange={setWithAi}
+              analyzing={analyzing}
+              onAnalyze={() => (withAi ? runUnifiedAnalysis() : runAnalysis())}
+              onEdit={openResumeEdit}
+            />
+          )}
+
+          {resumeSubTab === "edit" && (
+            <>
+              {resumeUploadError && <Banner status="error" title={resumeUploadError} />}
+              {resumeText.trim() ? (
+                <ResumeView
+                  // A different resume starts a fresh working copy.
+                  key={resumeText}
+                  jobId={jobId}
+                  resumeText={resumeText}
+                  resume={pickedResume}
+                  company={job.company}
+                  jobText={job.posting_text}
+                  jobTitle={job.title}
+                  missingSkills={analyzed?.report.highlights.missing ?? []}
+                  aiDetection={aiDetection.data}
+                  fitnessScore={fitness.saved?.score}
+                  matchScore={analyzed?.report.score}
+                  onGoToTab={goToAnalysisTab}
+                  materials={materials}
+                  onMaterialsChange={setMaterials}
+                  onSaved={onResumeSaved}
+                  picker={resumePicker}
+                />
+              ) : (
+                <>
+                  {resumePicker}
+                  <Banner status="info" title="Add a resume to tailor it for this job." />
+                </>
+              )}
+            </>
+          )}
+
+          {resumeSubTab === "cover" && (
+            <CoverLetterView
+              jobId={jobId}
+              resumeText={tailoredResumeText(jobId) || resumeText}
+              jobText={job.posting_text}
+              jobTitle={job.title}
+              company={job.company}
+              materials={materials}
+              onMaterialsChange={setMaterials}
+            />
+          )}
         </div>
       )}
 
@@ -317,61 +377,7 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
         </div>
       )}
 
-      {rightTab === "tools" && (
-        <div className="space-y-4">
-          <SegmentedControl value={toolsSubTab} onChange={(v) => setToolsSubTab(v as ToolsSubTab)} label="Tool">
-            <SegmentedControlItem value="profile" label="Profile" />
-            <SegmentedControlItem value="resume" label="Resume" />
-            <SegmentedControlItem value="cover" label="Cover letter" />
-          </SegmentedControl>
-
-          {toolsSubTab === "profile" && <CandidateProfilePanel embedded />}
-
-          {toolsSubTab === "resume" && (
-            <>
-              {resumeUploadError && <Banner status="error" title={resumeUploadError} />}
-              {resumeText.trim() ? (
-                <ResumeView
-                  // A different resume starts a fresh working copy.
-                  key={resumeText}
-                  jobId={jobId}
-                  resumeText={resumeText}
-                  resume={pickedResume}
-                  company={job.company}
-                  jobText={job.posting_text}
-                  jobTitle={job.title}
-                  missingSkills={analyzed?.report.highlights.missing ?? []}
-                  aiDetection={aiDetection.data}
-                  fitnessScore={fitness.saved?.score}
-                  matchScore={analyzed?.report.score}
-                  onGoToTab={setRightTab}
-                  materials={materials}
-                  onMaterialsChange={setMaterials}
-                  onSaved={onResumeSaved}
-                  picker={resumePicker}
-                />
-              ) : (
-                <>
-                  {resumePicker}
-                  <Banner status="info" title="Add a resume to tailor it for this job." />
-                </>
-              )}
-            </>
-          )}
-
-          {toolsSubTab === "cover" && (
-            <CoverLetterView
-              jobId={jobId}
-              resumeText={tailoredResumeText(jobId) || resumeText}
-              jobText={job.posting_text}
-              jobTitle={job.title}
-              company={job.company}
-              materials={materials}
-              onMaterialsChange={setMaterials}
-            />
-          )}
-        </div>
-      )}
+      {rightTab === "candidate" && <CandidateProfilePanel embedded />}
     </>
   );
 
