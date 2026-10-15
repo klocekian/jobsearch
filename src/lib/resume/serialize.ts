@@ -30,6 +30,12 @@ export function resumeToText(data: ResumeData): string {
       for (const bullet of exp.bullets) {
         if (bullet.trim()) push(bullet.trim());
       }
+      for (const group of exp.groups ?? []) {
+        if (group.label.trim()) push(`### ${group.label.trim()}`);
+        for (const bullet of group.bullets) {
+          if (bullet.trim()) push(bullet.trim());
+        }
+      }
     }
   }
 

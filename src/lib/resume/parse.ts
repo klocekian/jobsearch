@@ -76,6 +76,22 @@ function isExperienceHeader(line: string): boolean {
   return DATE_RANGE_RE.test(line) || /\bpresent\b/i.test(line) || /\b\d{1,2}\/\d{4}\b/.test(line);
 }
 
+function isExperienceGroupHeading(raw: string): boolean {
+  const line = raw.trim();
+  const explicit = /^#{3,6}\s+/.test(line);
+  const label = line.replace(/^#{3,6}\s+/, "").trim();
+  if (!label || label.length > 80 || /[.!?:;]$/.test(label) || isExperienceHeader(label) || classifyHeading(label)) return false;
+  if (!explicit && /^(?:[•·*+\-–—>]\s*|\d+[.)]\s+)/.test(line)) return false;
+  const words = label.match(/[A-Za-z][A-Za-z'-]*/g) ?? [];
+  if (words.length < 2 || /\b(?:inc|llc|ltd|corp|corporation|company|co)\b/i.test(label)) return false;
+  if (explicit) return true;
+  const letters = label.replace(/[^A-Za-z]/g, "");
+  if (letters.length < 8) return false;
+  if (letters.replace(/[^A-Z]/g, "").length / letters.length >= 0.8) return true;
+  if (/\b(?:Built|Led|Managed|Owned|Developed|Created|Delivered|Designed|Implemented|Improved|Engineered|Directed)\b/i.test(label)) return false;
+  return words.every((word) => /^[A-Z][a-z]/.test(word) || /^[A-Z]{2,}$/.test(word) || /^(?:and|of|for|the|in|to|&)$/.test(word));
+}
+
 function parseExperience(lines: string[]): ResumeExperience[] {
   const entries: ResumeExperience[] = [];
   for (const raw of lines) {
@@ -86,13 +102,20 @@ function parseExperience(lines: string[]): ResumeExperience[] {
       const { role, company } = splitRoleCompany(tidy(rest));
       entries.push({ role, company, dates, bullets: [] });
     } else if (entries.length > 0) {
-      entries[entries.length - 1].bullets.push(line);
+      const entry = entries[entries.length - 1];
+      if (isExperienceGroupHeading(raw)) {
+        (entry.groups ??= []).push({ label: line, bullets: [] });
+      } else if (entry.groups?.length) {
+        entry.groups[entry.groups.length - 1].bullets.push(line);
+      } else {
+        entry.bullets.push(line);
+      }
     } else {
       // A bullet before any recognizable header — start a header-less entry.
       entries.push({ role: "", company: "", dates: "", bullets: [line] });
     }
   }
-  return entries.map((e) => ({ ...e, bullets: e.bullets.length ? e.bullets : [""] }));
+  return entries.map((e) => ({ ...e, bullets: e.bullets.length || e.groups?.length ? e.bullets : [""] }));
 }
 
 function parseEducation(lines: string[]): ResumeEducation[] {
@@ -132,6 +155,10 @@ export function parseResume(resumeText: string): ResumeData {
     }
     const mdHeading = isMarkdownHeading(line);
     if (mdHeading && !classifyHeading(mdHeading)) {
+      if (current === "experience" && /^#{3,6}\s+/.test(line) && sections.experience.length > 0) {
+        sections.experience.push(line);
+        continue;
+      }
       currentAdditional = { heading: mdHeading, items: [] };
       additionalSections.push(currentAdditional);
       current = null;

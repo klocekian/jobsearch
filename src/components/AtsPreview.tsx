@@ -35,7 +35,17 @@ export function AtsPreview({ resumeText }: { resumeText: string }) {
           {roles.length > 0 ? (
             <ul className="space-y-1 text-secondary">
               {roles.map((entry, index) => (
-                <li key={index}>{[entry.role || "Title not recognized", entry.company, entry.dates || "Dates not recognized"].filter(Boolean).join(" · ")}</li>
+                <li key={index}>
+                  {[entry.role || "Title not recognized", entry.company, entry.dates || "Dates not recognized"].filter(Boolean).join(" · ")}
+                  {entry.groups?.map((group, groupIndex) => (
+                    <div key={groupIndex} className="ml-4 mt-1">
+                      <p className="font-semibold text-primary">{group.label}</p>
+                      <ul className="list-disc pl-5">
+                        {group.bullets.map((bullet, bulletIndex) => <li key={bulletIndex}>{bullet}</li>)}
+                      </ul>
+                    </div>
+                  ))}
+                </li>
               ))}
             </ul>
           ) : <p className="text-secondary">No dated roles recognized</p>}

@@ -6,6 +6,8 @@ export interface ResumeExperience {
   company: string;
   dates: string;
   bullets: string[];
+  /** Accomplishments under sub-headings, following the ungrouped bullets. */
+  groups?: { label: string; bullets: string[] }[];
 }
 
 export interface ResumeEducation {

@@ -228,6 +228,17 @@ export class PdfBuilder {
     }
   }
 
+  /** Sub-heading inside an experience entry; emitted only for grouped roles. */
+  experienceGroupHeading(text: string) {
+    this.space(this.lucid ? 8 : 5);
+    this.paragraph(text, {
+      size: this.lucid ? 10.5 : 10,
+      style: "bold",
+      color: this.theme.strong,
+      gapAfter: 3,
+    });
+  }
+
   /** Bullet line with a hanging indent. */
   bullet(text: string) {
     const size = 10;

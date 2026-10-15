@@ -20,6 +20,16 @@ export function isResumeData(value: unknown): value is ResumeData {
   return (
     typeof v.name === "string" &&
     Array.isArray(v.experience) &&
+    v.experience.every((entry: unknown) => {
+      if (!entry || typeof entry !== "object") return false;
+      const groups = (entry as { groups?: unknown }).groups;
+      return groups === undefined || (Array.isArray(groups) && groups.every((group: unknown) =>
+        !!group && typeof group === "object" &&
+        typeof (group as { label?: unknown }).label === "string" &&
+        Array.isArray((group as { bullets?: unknown }).bullets) &&
+        (group as { bullets: unknown[] }).bullets.every((bullet) => typeof bullet === "string")
+      ));
+    }) &&
     Array.isArray(v.education) &&
     typeof v.skills === "string"
   );

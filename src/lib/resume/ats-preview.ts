@@ -2,11 +2,12 @@
 // This uses saved text, including text extracted from uploaded PDFs.
 
 import { parseResume } from "./parse";
+import type { ResumeExperience } from "./types";
 
 export function getAtsPreview(resumeText: string) {
   const parsed = parseResume(resumeText);
-  const roles = parsed.experience
-    .map(({ role, company, dates }) => ({ role, company, dates }))
+  const roles: (Pick<ResumeExperience, "role" | "company" | "dates"> & { groups?: ResumeExperience["groups"] })[] = parsed.experience
+    .map(({ role, company, dates, groups }) => ({ role, company, dates, ...(groups?.length ? { groups } : {}) }))
     .filter((entry) => entry.role || entry.company || entry.dates);
   const skills = parsed.skills.split(",").map((skill) => skill.trim()).filter(Boolean);
   const issues: string[] = [];

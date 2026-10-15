@@ -35,7 +35,7 @@ export async function buildResumeDoc(data: ResumeData, opts: { template?: PdfThe
   }
 
   const experience = data.experience.filter(
-    (e) => e.role || e.company || e.dates || e.bullets.some((x) => x.trim())
+    (e) => e.role || e.company || e.dates || e.bullets.some((x) => x.trim()) || e.groups?.some((g) => g.label.trim() || g.bullets.some((x) => x.trim()))
   );
   if (experience.length) {
     b.sectionHeading("Experience");
@@ -45,6 +45,12 @@ export async function buildResumeDoc(data: ResumeData, opts: { template?: PdfThe
       b.entryHeader(title || "Role", md(e.dates));
       for (const bullet of e.bullets.map((x) => md(x.trim())).filter(Boolean)) {
         b.bullet(bullet);
+      }
+      for (const group of e.groups ?? []) {
+        if (group.label.trim()) b.experienceGroupHeading(md(group.label));
+        for (const bullet of group.bullets.map((x) => md(x.trim())).filter(Boolean)) {
+          b.bullet(bullet);
+        }
       }
     });
   }
