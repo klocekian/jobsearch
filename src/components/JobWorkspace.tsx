@@ -295,7 +295,7 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
             />
           )}
 
-          {resumeSubTab === "edit" && (
+          <div hidden={resumeSubTab !== "edit"}>
             <>
               {resumeUploadError && <Banner status="error" title={resumeUploadError} />}
               {resumeText.trim() ? (
@@ -325,7 +325,7 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
                 </>
               )}
             </>
-          )}
+          </div>
 
           {resumeSubTab === "cover" && (
             <CoverLetterView

@@ -94,7 +94,10 @@ export function ResumeView({
   const [exporting, setExporting] = useState<Status>({ kind: "idle" });
   const [pdfChecks, setPdfChecks] = useState<CheckItem[] | null>(null);
   const [pdfChecking, setPdfChecking] = useState(false);
-  const pendingPdf = useRef<{ doc: Awaited<ReturnType<typeof checkResumePdf>>["doc"]; filename: string } | null>(null);
+  type CheckedPdf = { doc: Awaited<ReturnType<typeof checkResumePdf>>["doc"]; filename: string; text: string; template: ResumePdfTemplate };
+  const checkedPdf = useRef<CheckedPdf | null>(null);
+  const pendingPdf = useRef<CheckedPdf | null>(null);
+  const checkVersion = useRef(0);
   const [confirmPdf, setConfirmPdf] = useState(false);
   const ready = readyToApply(pdfChecks, { fitness: fitnessScore, match: matchScore, aiBand: aiDetection?.band });
   const fitnessBand = ready.fitness === null ? null : bandForScore(ready.fitness);
@@ -105,7 +108,11 @@ export function ResumeView({
   const aiVariant: BadgeVariant = ready.aiBand === "low" ? "success" : ready.aiBand === "moderate" ? "warning" : ready.aiBand === "high" ? "error" : "neutral";
   const hasInteractiveChip = exporting.kind !== "loading" || Boolean(onGoToTab && (ready.fitness === null || ready.match === null || ready.aiBand === null));
   const clearPdfCheck = () => {
+    checkVersion.current += 1;
     setPdfChecks(null);
+    setPdfChecking(false);
+    setExporting({ kind: "idle" });
+    checkedPdf.current = null;
     pendingPdf.current = null;
     setConfirmPdf(false);
   };
@@ -130,7 +137,11 @@ export function ResumeView({
 
   // Stable callback the editor calls on commit (accept / dismiss / blur).
   const persist = useCallback((nextResult: string, nextDismissed: string[]) => {
+    checkVersion.current += 1;
     setPdfChecks(null);
+    setPdfChecking(false);
+    setExporting({ kind: "idle" });
+    checkedPdf.current = null;
     pendingPdf.current = null;
     setConfirmPdf(false);
     resultRef.current = nextResult;
@@ -198,8 +209,7 @@ export function ResumeView({
   };
 
   // Re-parse the working result into structured fields for the exports.
-  const structured = async (): Promise<ResumeData> => {
-    const text = resultRef.current.trim() || original;
+  const structured = async (text = resultRef.current.trim() || original): Promise<ResumeData> => {
     try {
       const d = await apiSend<{ resume?: unknown }>("/api/parse-resume", "POST", { resumeText: text });
       return isResumeData(d.resume) ? d.resume : parseResume(text);
@@ -209,17 +219,24 @@ export function ResumeView({
   };
 
   const runPdfCheck = async () => {
+    clearPdfCheck();
     setPdfChecking(true);
     setExporting({ kind: "loading" });
-    clearPdfCheck();
+    const version = checkVersion.current;
+    const text = resultRef.current.trim() || original;
+    const template = pdfTemplate;
     try {
-      const data = await structured();
-      const checked = await checkResumePdf(data, { template: pdfTemplate });
+      const data = await structured(text);
+      const checked = await checkResumePdf(data, { template });
+      if (checkVersion.current !== version || (resultRef.current.trim() || original) !== text) return null;
+      const cached = { doc: checked.doc, filename: `${documentFileBase("Resume", data.name, company)}.pdf`, text, template };
+      checkedPdf.current = cached;
       setPdfChecks(checked.checks);
       setPdfChecking(false);
       setExporting({ kind: "idle" });
-      return { ...checked, filename: `${documentFileBase("Resume", data.name, company)}.pdf` };
+      return { ...cached, checks: checked.checks };
     } catch (err: unknown) {
+      if (checkVersion.current !== version) return null;
       setPdfChecking(false);
       setExporting({ kind: "error", message: err instanceof Error ? err.message : "Failed to build the file." });
       return null;
@@ -228,11 +245,14 @@ export function ResumeView({
 
   const download = async (format: "pdf" | "md") => {
     if (format === "pdf") {
-      const checked = await runPdfCheck();
+      const cached = checkedPdf.current;
+      const checked = pdfChecks !== null && cached && cached.template === pdfTemplate && cached.text === (resultRef.current.trim() || original)
+        ? { ...cached, checks: pdfChecks }
+        : await runPdfCheck();
       if (!checked) return;
       try {
         if (readyToApply(checked.checks).needsConfirmation) {
-          pendingPdf.current = { doc: checked.doc, filename: checked.filename };
+          pendingPdf.current = checked;
           setConfirmPdf(true);
         } else {
           checked.doc.save(checked.filename);

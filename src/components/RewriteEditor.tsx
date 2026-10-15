@@ -48,6 +48,7 @@ function reviewNodes(result: string, rewrite: string, dismissed: Set<string>): R
 function RewriteEditorInner({ rewrite, initialResult, initialDismissed, onChange }: RewriteEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const dismissed = useRef<Set<string>>(new Set(initialDismissed));
+  const lastCommitted = useRef({ result: initialResult, dismissed: initialDismissed });
   const [nodes, setNodes] = useState<ReviewNode[]>(() =>
     reviewNodes(initialResult, rewrite, new Set(initialDismissed))
   );
@@ -55,7 +56,12 @@ function RewriteEditorInner({ rewrite, initialResult, initialDismissed, onChange
   const serialize = () => (editorRef.current ? readNode(editorRef.current) : initialResult);
 
   const refresh = (text: string) => {
-    onChange(text, [...dismissed.current]);
+    const nextDismissed = [...dismissed.current];
+    const previous = lastCommitted.current;
+    if (text === previous.result && nextDismissed.length === previous.dismissed.length &&
+        nextDismissed.every((key, index) => key === previous.dismissed[index])) return;
+    lastCommitted.current = { result: text, dismissed: nextDismissed };
+    onChange(text, nextDismissed);
     setNodes(reviewNodes(text, rewrite, dismissed.current));
   };
 

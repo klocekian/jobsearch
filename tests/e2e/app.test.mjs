@@ -117,6 +117,45 @@ describe("a job", () => {
     });
   });
 
+  it("reuses a checked PDF after switching Resume views", async () => {
+    await ui.step("checked PDF reuse", async () => {
+      const { page } = ui;
+      let parseRequests = 0;
+      const countParse = (request) => { if (request.url().includes("/api/parse-resume")) parseRequests++; };
+      page.on("request", countParse);
+      try {
+        await page.goto(`${app.base}/jobs/${jobId}`, { waitUntil: "networkidle" });
+        await page.getByRole("button", { name: /^Resume(?: \(|$)/ }).click();
+        await page.getByRole("radio", { name: "Edit & export" }).click();
+        await page.getByRole("button", { name: /PDF check: not checked\. Run check/ }).click();
+        await page.getByRole("button", { name: /PDF check:.*Re-run check/ }).waitFor();
+        assert.equal(parseRequests, 1, "the chip built and checked one PDF");
+
+        await page.getByRole("radio", { name: "Analysis" }).click();
+        await page.getByRole("radio", { name: "Cover letter" }).click();
+        await page.getByRole("radio", { name: "Edit & export" }).click();
+        await page.getByRole("button", { name: /PDF check:.*Re-run check/ }).waitFor();
+
+        const downloaded = page.waitForEvent("download");
+        await page.getByRole("button", { name: "Download", exact: true }).click();
+        await page.getByRole("menuitem", { name: "PDF" }).click();
+        const confirm = page.getByRole("button", { name: "Download anyway" });
+        const next = await Promise.race([downloaded.then(() => "download"), confirm.waitFor().then(() => "confirm")]);
+        if (next === "confirm") await confirm.click();
+        assert.match((await downloaded).suggestedFilename(), /\.pdf$/);
+        assert.equal(parseRequests, 1, "Download saved the already-checked PDF");
+
+        await page.getByRole("button", { name: "Edit", exact: true }).click();
+        await page.locator('[contenteditable="true"]').focus();
+        await page.getByRole("radio", { name: "Analysis" }).click();
+        await page.getByRole("radio", { name: "Edit & export" }).click();
+        await page.getByRole("button", { name: /PDF check:.*Re-run check/ }).waitFor();
+      } finally {
+        page.off("request", countParse);
+      }
+    });
+  });
+
   it("delete asks first: cancel keeps the job, confirm removes it", async () => {
     const doomed = (await app.req("POST", "/api/jobs", { body: { company: "Doomed", title: "Temp" } })).data.job.id;
     await ui.step("delete", async () => {
