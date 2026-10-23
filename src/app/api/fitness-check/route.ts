@@ -44,6 +44,7 @@ export const POST = withUser(async (request, userId) => {
       result: run.result,
       text: renderFitnessText(run.result),
       model: run.model,
+      ...(run.usage ? { usage: run.usage } : {}),
       run_at: run.job?.fitness_run_at ?? null,
       job: run.job,
     });

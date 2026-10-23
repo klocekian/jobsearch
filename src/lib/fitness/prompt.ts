@@ -115,10 +115,10 @@ export function buildFitnessUserMessage(args: {
   gaps: string;
   posting: string;
 }): string {
-  let posting = args.posting.trim();
-  if (posting.length > MAX_POSTING_CHARS) {
-    posting = posting.slice(0, MAX_POSTING_CHARS) + "\n[truncated]";
-  }
+  return buildFitnessCachePrefix(args) + buildFitnessPostingMessage(args.posting);
+}
+
+export function buildFitnessCachePrefix(args: { profile: string; gaps: string }): string {
   return [
     "<positive_profile>",
     args.profile,
@@ -128,6 +128,15 @@ export function buildFitnessUserMessage(args: {
     args.gaps,
     "</negative_profile>",
     "",
+  ].join("\n") + "\n";
+}
+
+export function buildFitnessPostingMessage(rawPosting: string): string {
+  let posting = rawPosting.trim();
+  if (posting.length > MAX_POSTING_CHARS) {
+    posting = posting.slice(0, MAX_POSTING_CHARS) + "\n[truncated]";
+  }
+  return [
     "<posting>",
     posting,
     "</posting>",

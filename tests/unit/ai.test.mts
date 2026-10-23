@@ -102,6 +102,14 @@ describe("gemini", () => {
     assert.deepEqual([n, res.data, res.provider], [3, { score: 7, note: "ok" }, "gemini"]);
   });
 
+  it("ignores the cache hint but preserves the full prompt", async () => {
+    handler = () => json({ candidates: [{ content: { parts: [{ text: '{"score":7,"note":"ok"}' }] } }] });
+    await ai.generateStructured(1, { ...opts, cachePrefix: "profiles\n", prompt: "posting" });
+    const contents = calls[0].body.contents as { parts: { text: string }[] }[];
+    assert.equal(contents.at(-1)?.parts[0].text, "profiles\nposting");
+    assert.equal(JSON.stringify(calls[0].body).includes("cache_control"), false);
+  });
+
   it("a rejected key is auth / 502 — our own 401 means not signed in", async () => {
     handler = () => json({ error: { message: "API key not valid" } }, 401);
     const err = await failure(ai.generateStructured(1, opts));
@@ -167,6 +175,26 @@ describe("claude (SDK)", () => {
     assert.equal(calls[0].body.max_tokens, 400);
     assert.deepEqual(calls[0].body.thinking, { type: "disabled" });
     assert.equal(calls[0].body.output_config, undefined);
+  });
+
+  it("caches only the prefix and returns usage counters", async () => {
+    handler = () => json({
+      id: "m", type: "message", role: "assistant", model: "claude-opus-5",
+      content: [{ type: "text", text: JSON.stringify({ score: 9, note: "great" }) }],
+      stop_reason: "end_turn", stop_sequence: null,
+      usage: { input_tokens: 12, output_tokens: 34, cache_creation_input_tokens: 56, cache_read_input_tokens: 78 },
+    });
+    const res = await ai.generateStructured(2, { ...opts, cachePrefix: "profiles\n", prompt: "posting", callLabel: "fitness" });
+    assert.deepEqual(res.usage, {
+      input_tokens: 12, output_tokens: 34,
+      cache_creation_input_tokens: 56, cache_read_input_tokens: 78,
+    });
+    const content = (calls[0].body.messages as { content: unknown[] }[])[0].content;
+    assert.deepEqual(content, [
+      { type: "text", text: "profiles\n", cache_control: { type: "ephemeral" } },
+      { type: "text", text: "posting" },
+    ]);
+    assert.equal(calls[0].body.system, "sys");
   });
 
   it("a refusal is rejected", async () => {

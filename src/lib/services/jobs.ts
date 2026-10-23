@@ -16,9 +16,9 @@ import { checkJobStatus, type JobCheckResult } from "@/lib/job-status-check";
 import { evaluateFitnessDeterministic } from "@/lib/fitness/deterministic";
 import { FitnessResultSchema, type FitnessResult } from "@/lib/fitness/schema";
 import type { MatchReport } from "@/lib/analysis/types";
-import { FITNESS_SYSTEM_PROMPT, buildFitnessUserMessage } from "@/lib/fitness/prompt";
+import { FITNESS_SYSTEM_PROMPT, buildFitnessCachePrefix, buildFitnessPostingMessage } from "@/lib/fitness/prompt";
 import { normalizeFitnessPayload } from "@/lib/fitness/normalize";
-import { generateStructured } from "@/lib/ai";
+import { generateStructured, type AIUsage } from "@/lib/ai";
 import { spend } from "@/lib/rate-limit";
 
 // The job rules both front doors share: the API routes (the app and the
@@ -227,7 +227,7 @@ export function completeFitnessResult(raw: FitnessResult, job: JobRow): FitnessR
   };
 }
 
-type FitnessRun = { result: FitnessResult; model: string; job: JobRow | undefined };
+type FitnessRun = { result: FitnessResult; model: string; job: JobRow | undefined; usage?: AIUsage };
 
 /** Make a fitness report the job's current one. */
 export function saveFitnessResult(job: Pick<JobRow, "id">, result: FitnessResult): Promise<JobRow | undefined> {
@@ -275,9 +275,11 @@ export async function runRuleBasedFitness(userId: number | null, job: JobRow): P
 export async function runAiFitness(userId: number | null, job: JobRow): Promise<FitnessRun> {
   const posting = postingOf(job);
   const { profile, gaps } = await requireCandidateDocs(userId);
-  const { data, model, provider } = await generateStructured(userId, {
+  const { data, model, provider, usage } = await generateStructured(userId, {
     system: FITNESS_SYSTEM_PROMPT,
-    prompt: buildFitnessUserMessage({ profile, gaps, posting }),
+    cachePrefix: buildFitnessCachePrefix({ profile, gaps }),
+    prompt: buildFitnessPostingMessage(posting),
+    callLabel: "fitness",
     schema: FitnessResultSchema,
     schemaName: "FitnessResult",
     normalize: normalizeFitnessPayload,
@@ -286,5 +288,5 @@ export async function runAiFitness(userId: number | null, job: JobRow): Promise<
   });
   const result = completeFitnessResult(data, job);
   const label = `${provider}:${model}`;
-  return { result, model: label, job: await saveFitnessResult(job, result) };
+  return { result, model: label, usage, job: await saveFitnessResult(job, result) };
 }

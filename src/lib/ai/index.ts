@@ -3,6 +3,7 @@ import { getUserById, type UserRow } from "@/lib/db/users";
 import { freshUserToken, getGlobalToken } from "@/lib/anthropic";
 import type {
   AIProviderId,
+  AIUsage,
   GenerateStructuredOptions,
   GenerateTextOptions,
   ProviderAdapter,
@@ -138,9 +139,12 @@ export async function streamText(
 export async function generateStructured<T>(
   userId: number | null,
   options: GenerateStructuredOptions<T>,
-): Promise<{ data: T; model: string; provider: AIProviderId }> {
+): Promise<{ data: T; model: string; provider: AIProviderId; usage?: AIUsage }> {
   const { adapter, creds, options: resolved } = await prepare(userId, options);
-  return { ...(await adapter.generateStructured(creds.apiKey, resolved)), provider: creds.provider };
+  const providerOptions = creds.provider === "claude" || !resolved.cachePrefix
+    ? resolved
+    : { ...resolved, prompt: resolved.cachePrefix + resolved.prompt, cachePrefix: undefined };
+  return { ...(await adapter.generateStructured(creds.apiKey, providerOptions)), provider: creds.provider };
 }
 
 export interface UserAIStatus {

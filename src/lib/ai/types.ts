@@ -76,12 +76,23 @@ export interface StreamTextOptions extends GenerateTextOptions {
 export interface GenerateStructuredOptions<T> extends GenerateTextOptions {
   schema: z.ZodType<T>;
   schemaName?: string;
+  /** Static user-message text before prompt; Claude may cache this prefix. */
+  cachePrefix?: string;
+  /** Label for provider usage logs. */
+  callLabel?: string;
   /**
    * Repair a raw JSON answer before validation — field aliases a model tends
    * to invent for this schema. Only runs for providers without native
    * structured output (Claude's answers already match the schema).
    */
   normalize?: (raw: unknown) => unknown;
+}
+
+export interface AIUsage {
+  input_tokens: number;
+  output_tokens: number;
+  cache_creation_input_tokens: number;
+  cache_read_input_tokens: number;
 }
 
 export interface ResolvedAICredentials {
@@ -94,5 +105,5 @@ export interface ResolvedAICredentials {
 export interface ProviderAdapter {
   testKey(apiKey: string): Promise<boolean>;
   streamText(apiKey: string, options: StreamTextOptions & { model: string }): Promise<ReadableStream<Uint8Array>>;
-  generateStructured<T>(apiKey: string, options: GenerateStructuredOptions<T> & { model: string }): Promise<{ data: T; model: string }>;
+  generateStructured<T>(apiKey: string, options: GenerateStructuredOptions<T> & { model: string }): Promise<{ data: T; model: string; usage?: AIUsage }>;
 }
