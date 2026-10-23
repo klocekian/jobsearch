@@ -80,6 +80,8 @@ export interface GenerateStructuredOptions<T> extends GenerateTextOptions {
   cachePrefix?: string;
   /** Label for provider usage logs. */
   callLabel?: string;
+  /** Disable Claude thinking for this structured call; other providers ignore it. */
+  thinking?: "off";
   /**
    * Repair a raw JSON answer before validation — field aliases a model tends
    * to invent for this schema. Only runs for providers without native

@@ -111,6 +111,7 @@ export const claudeAdapter: ProviderAdapter = {
               ]
             : options.prompt,
         }],
+        ...(options.thinking === "off" ? { thinking: { type: "disabled" as const } } : {}),
         output_config: { format: zodOutputFormat(options.schema) },
       });
       const usage = logUsage(options.callLabel ?? "structured", options.model, started, parsed.usage);

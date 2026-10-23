@@ -19,6 +19,9 @@ const { getDb } = await import("@/lib/db");
 const ai = await import("@/lib/ai");
 const { normalizeFitnessPayload } = await import("@/lib/fitness/normalize");
 const { upsertUserAIProvider } = await import("@/lib/db/ai-providers");
+const { upsertCandidateDoc } = await import("@/lib/db/candidate-docs");
+const { addJob, runAiFitness } = await import("@/lib/services/jobs");
+const { FitnessResultSchema } = await import("@/lib/fitness/schema");
 
 // ── fake network ──
 type Body = Record<string, unknown> & { model?: string; tool_choice?: string; tools?: { function: { name: string } }[]; max_tokens?: number };
@@ -104,10 +107,11 @@ describe("gemini", () => {
 
   it("ignores the cache hint but preserves the full prompt", async () => {
     handler = () => json({ candidates: [{ content: { parts: [{ text: '{"score":7,"note":"ok"}' }] } }] });
-    await ai.generateStructured(1, { ...opts, cachePrefix: "profiles\n", prompt: "posting" });
+    await ai.generateStructured(1, { ...opts, cachePrefix: "profiles\n", prompt: "posting", thinking: "off" });
     const contents = calls[0].body.contents as { parts: { text: string }[] }[];
     assert.equal(contents.at(-1)?.parts[0].text, "profiles\nposting");
     assert.equal(JSON.stringify(calls[0].body).includes("cache_control"), false);
+    assert.equal(JSON.stringify(calls[0].body).includes("thinking"), false);
   });
 
   it("a rejected key is auth / 502 — our own 401 means not signed in", async () => {
@@ -137,11 +141,12 @@ describe("mistral (OpenAI-compatible)", () => {
       ? json({ message: "model not found" }, 404)
       : json({ choices: [{ message: { tool_calls: [{ function: { arguments: JSON.stringify({ hardStop: true, oneLine: "x", requirements: [{}] }) } }] } }] });
     const FitLike = z.object({ hard_stop: z.boolean(), one_line: z.string(), stated_minimums: z.array(z.object({})) });
-    const res = await ai.generateStructured(1, { prompt: "p", schema: FitLike, schemaName: "FitnessResult", normalize: normalizeFitnessPayload });
+    const res = await ai.generateStructured(1, { prompt: "p", schema: FitLike, schemaName: "FitnessResult", normalize: normalizeFitnessPayload, thinking: "off" });
     assert.equal(res.model, "mistral-medium-latest");
     assert.deepEqual(res.data, { hard_stop: true, one_line: "x", stated_minimums: [{}] });
     // small via tools, small via JSON mode, then medium via tools.
     assert.equal(calls.length, 3);
+    assert.equal(calls.some(({ body }) => Object.hasOwn(body, "thinking")), false);
     assert.deepEqual([calls[2].body.tool_choice, calls[2].body.tools?.[0].function.name], ["any", "FitnessResult"]);
   });
 
@@ -167,6 +172,7 @@ describe("claude (SDK)", () => {
     assert.deepEqual([res.data, res.provider, res.model], [{ score: 9, note: "great" }, "claude", "claude-opus-5"]);
     assert.equal(calls[0].body.model, "claude-opus-5");
     assert.ok((calls[0].body.max_tokens ?? 0) >= 16000);
+    assert.equal(Object.hasOwn(calls[0].body, "thinking"), false);
   });
 
   it("honors a strict streaming token cap for short writing", async () => {
@@ -195,6 +201,27 @@ describe("claude (SDK)", () => {
       { type: "text", text: "posting" },
     ]);
     assert.equal(calls[0].body.system, "sys");
+  });
+
+  it("disables thinking only when requested", async () => {
+    handler = () => message([{ type: "text", text: JSON.stringify({ score: 9, note: "great" }) }]);
+    await ai.generateStructured(2, { ...opts, thinking: "off" });
+    assert.deepEqual(calls[0].body.thinking, { type: "disabled" });
+    assert.equal(calls[0].body.max_tokens, 16000);
+  });
+
+  it("fitness requests disabled thinking and saves the returned report", async () => {
+    await upsertCandidateDoc(2, "profile", "Built reliable systems.");
+    await upsertCandidateDoc(2, "gaps", "No hard gaps.");
+    const { job } = await addJob(2, { company: "Acme", title: "Engineer", posting_text: "Build reliable systems." });
+    const report = FitnessResultSchema.parse({ score: 6, band: "target" });
+    handler = () => message([{ type: "text", text: JSON.stringify(report) }]);
+    const result = await runAiFitness(2, job);
+    assert.deepEqual(calls[0].body.thinking, { type: "disabled" });
+    assert.equal(calls[0].body.max_tokens, 16000);
+    assert.equal(result.result.score, 6);
+    assert.equal(result.result.band, "target");
+    assert.equal(result.job?.fitness_score, 6);
   });
 
   it("a refusal is rejected", async () => {

@@ -280,6 +280,7 @@ export async function runAiFitness(userId: number | null, job: JobRow): Promise<
     cachePrefix: buildFitnessCachePrefix({ profile, gaps }),
     prompt: buildFitnessPostingMessage(posting),
     callLabel: "fitness",
+    thinking: "off",
     schema: FitnessResultSchema,
     schemaName: "FitnessResult",
     normalize: normalizeFitnessPayload,
