@@ -54,7 +54,7 @@ const opts = { system: "sys", prompt: "p", schema: Schema, schemaName: "TestResu
 
 before(async () => {
   const db = await getDb();
-  await db.execute("INSERT OR IGNORE INTO users (id, email, name) VALUES (1, 'a@t', 'A'), (2, 'b@t', 'B'), (3, 'c@t', 'C'), (4, 'Owner@Example.com', 'O')");
+  await db.execute("INSERT OR IGNORE INTO users (id, email, name) VALUES (1, 'a@t', 'A'), (2, 'b@t', 'B'), (3, 'c@t', 'C'), (4, 'Owner@Example.com', 'O'), (5, 'd@t', 'D'), (6, 'e@t', 'E')");
   await db.execute("UPDATE users SET anthropic_token = 'sk-ant-legacy' WHERE id = 3");
 });
 beforeEach(() => { calls.length = 0; });
@@ -83,7 +83,14 @@ describe("credentials", () => {
   it("a stored retired model falls back to the current default", async () => {
     await upsertUserAIProvider({ userId: 2, provider: "claude", apiKey: "sk-ant-stored", model: "claude-3-7-sonnet-20250219", isActive: true });
     const creds = await ai.resolveAICredentials(2);
-    assert.deepEqual([creds.provider, creds.model], ["claude", "claude-opus-5"]);
+    assert.deepEqual([creds.provider, creds.model], ["claude", "claude-sonnet-5"]);
+  });
+
+  it("uses Sonnet when no model is set and keeps an explicit Opus choice", async () => {
+    await upsertUserAIProvider({ userId: 5, provider: "claude", apiKey: "sk-ant-default", isActive: true });
+    await upsertUserAIProvider({ userId: 6, provider: "claude", apiKey: "sk-ant-opus", model: "claude-opus-5", isActive: true });
+    assert.equal((await ai.resolveAICredentials(5)).model, "claude-sonnet-5");
+    assert.equal((await ai.resolveAICredentials(6)).model, "claude-opus-5");
   });
 
   it("the legacy users.anthropic_token still works", async () => {
@@ -177,13 +184,13 @@ describe("mistral (OpenAI-compatible)", () => {
 
 describe("claude (SDK)", () => {
   const message = (content: unknown[], stop_reason = "end_turn") =>
-    json({ id: "m", type: "message", role: "assistant", model: "claude-opus-5", content, stop_reason, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } });
+    json({ id: "m", type: "message", role: "assistant", model: "claude-sonnet-5", content, stop_reason, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } });
 
   it("parses structured output, on the current model with room for thinking", async () => {
     handler = () => message([{ type: "text", text: JSON.stringify({ score: 9, note: "great" }) }]);
     const res = await ai.generateStructured(2, opts);
-    assert.deepEqual([res.data, res.provider, res.model], [{ score: 9, note: "great" }, "claude", "claude-opus-5"]);
-    assert.equal(calls[0].body.model, "claude-opus-5");
+    assert.deepEqual([res.data, res.provider, res.model], [{ score: 9, note: "great" }, "claude", "claude-sonnet-5"]);
+    assert.equal(calls[0].body.model, "claude-sonnet-5");
     assert.ok((calls[0].body.max_tokens ?? 0) >= 16000);
     assert.equal(Object.hasOwn(calls[0].body, "thinking"), false);
   });
@@ -198,7 +205,7 @@ describe("claude (SDK)", () => {
 
   it("caches only the prefix and returns usage counters", async () => {
     handler = () => json({
-      id: "m", type: "message", role: "assistant", model: "claude-opus-5",
+      id: "m", type: "message", role: "assistant", model: "claude-sonnet-5",
       content: [{ type: "text", text: JSON.stringify({ score: 9, note: "great" }) }],
       stop_reason: "end_turn", stop_sequence: null,
       usage: { input_tokens: 12, output_tokens: 34, cache_creation_input_tokens: 56, cache_read_input_tokens: 78 },
@@ -281,7 +288,7 @@ describe("claude (SDK)", () => {
     const logs: string[] = [];
     const originalLog = console.log;
     console.log = (...args: unknown[]) => { logs.push(args.join(" ")); };
-    const streamMessage = { id: "m", type: "message", role: "assistant", model: "claude-opus-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } };
+    const streamMessage = { id: "m", type: "message", role: "assistant", model: "claude-sonnet-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } };
     const events = [
       ["message_start", { type: "message_start", message: streamMessage }],
       ["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "", citations: null } }],

@@ -14,7 +14,7 @@ before(async () => {
     requests.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({
-      id: "m", type: "message", role: "assistant", model: "claude-opus-5",
+      id: "m", type: "message", role: "assistant", model: requests.at(-1).model,
       content: [{ type: "text", text: JSON.stringify({ score: 6, band: "target" }) }],
       stop_reason: "end_turn", stop_sequence: null,
       usage: { input_tokens: 3, output_tokens: 9 },
@@ -71,7 +71,7 @@ it("caches identical AI inputs without a provider call or rate-limit spend, and 
   assert.equal(first.status, 200, first.text);
   assert.equal(first.data.cached, undefined);
   assert.match(first.data.result.ai_cache_hash, /^[a-f0-9]{64}$/);
-  assert.equal(first.data.result.ai_model, "claude:claude-opus-5");
+  assert.equal(first.data.result.ai_model, "claude:claude-sonnet-5");
   const callsAfterFirst = requests.length;
   const spendAfterFirst = await countSpend();
   const hit = await run();
@@ -120,11 +120,11 @@ it("caches identical AI inputs without a provider call or rate-limit spend, and 
   assert.equal(requests.length, callsAfterCompany);
   assert.equal(await countSpend(), spendAfterCompany);
 
-  await app.db.execute({ sql: "INSERT INTO user_ai_providers (user_id, provider, api_key, model, is_active) VALUES (1, 'claude', 'sk-ant-test', 'claude-sonnet-5', 1)", args: [] });
+  await app.db.execute({ sql: "INSERT INTO user_ai_providers (user_id, provider, api_key, model, is_active) VALUES (1, 'claude', 'sk-ant-test', 'claude-opus-5', 1)", args: [] });
   const modelRun = await run();
   assert.equal(modelRun.data.cached, undefined);
   assert.notEqual(modelRun.data.result.ai_cache_hash, companyRun.data.result.ai_cache_hash);
-  assert.equal(requests.at(-1).model, "claude-sonnet-5");
+  assert.equal(requests.at(-1).model, "claude-opus-5");
 
   const legacy = { ...modelRun.data.result };
   delete legacy.ai_cache_hash;

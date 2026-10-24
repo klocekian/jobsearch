@@ -19,7 +19,7 @@ export const AI_PROVIDERS: Record<AIProviderId, AIProviderMetadata> = {
     name: "Anthropic Claude",
     badgeName: "Claude",
     // The 3.x models listed here before were retired by Feb 2026 and now fail.
-    defaultModel: "claude-opus-5",
+    defaultModel: "claude-sonnet-5",
     availableModels: ["claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5"],
     placeholder: "sk-ant-api03-...",
     helpUrl: "https://console.anthropic.com/settings/keys",

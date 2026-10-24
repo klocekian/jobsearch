@@ -27,7 +27,7 @@ Plus two more tabs:
 
 - **Job Description** — the posting with matched skills underlined green, missing skills red.
 - **Cover Letter** — generates a cover letter from your resume + the posting using Claude
-  (`claude-opus-4-8`). It articulates why you're a match by mapping your real experience to the
+  (Sonnet 5 by default). It articulates why you're a match by mapping your real experience to the
   role's requirements, and ties the job to your interests (add an optional note about what draws
   you to the role). The prompt is grounded — it never fabricates experience the resume doesn't
   support. Generation runs server-side via `POST /api/cover-letter`, so the API key never reaches

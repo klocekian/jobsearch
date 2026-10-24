@@ -14,7 +14,7 @@ before(async () => {
     requests.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({
-      id: "m", type: "message", role: "assistant", model: "claude-opus-5",
+      id: "m", type: "message", role: "assistant", model: requests.at(-1).model,
       content: [{ type: "text", text: JSON.stringify({ headline: "Application saved.", upcoming: [], latest: null, next_steps: ["Apply."] }) }],
       stop_reason: "end_turn", stop_sequence: null,
       usage: { input_tokens: 3, output_tokens: 9 },
