@@ -134,6 +134,6 @@ export async function generateResumeRewrite(input: RewriteInput, model: ResumeRe
 }
 
 export async function aiResumeRewriteModel(userId: number, options: StreamTextOptions): Promise<string> {
-  const { stream } = await streamText(userId, options);
+  const { stream } = await streamText(userId, { callLabel: "resume_rewrite", ...options });
   return new Response(stream).text();
 }

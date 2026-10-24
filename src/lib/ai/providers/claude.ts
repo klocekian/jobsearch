@@ -86,7 +86,7 @@ export const claudeAdapter: ProviderAdapter = {
           if (!firstEvent.done && firstEvent.value) emit(controller, firstEvent.value);
           for await (const event of rawStream) emit(controller, event);
           const final = await rawStream.finalMessage();
-          logUsage("stream", options.model, started, final.usage);
+          logUsage(options.callLabel ?? "stream", options.model, started, final.usage);
           controller.close();
         } catch (err) {
           controller.error(toAIError(err));

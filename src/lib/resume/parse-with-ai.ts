@@ -75,6 +75,8 @@ export async function parseResumeWithAI(userId: number, resumeText: string): Pro
     schema: ResumeSchema,
     schemaName: "ParsedResume",
     maxTokens: 8000,
+    callLabel: "resume_parse",
+    thinking: "off",
   });
   return normalizeParsedResume(data, resumeText);
 }

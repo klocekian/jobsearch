@@ -12,7 +12,7 @@ export const POST = withUser(async (request, userId) => {
   try {
     const voice = await getVoiceProfile(userId);
     if (body.data.mode === "draft") {
-      const { stream } = await streamText(userId, resumeRewritePrompt(body.data, voice));
+      const { stream } = await streamText(userId, { callLabel: "resume_rewrite", ...resumeRewritePrompt(body.data, voice) });
       return textStreamResponse(stream);
     }
     if (body.data.mode === "check" && !body.data.currentText?.trim()) {

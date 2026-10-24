@@ -97,7 +97,7 @@ export async function checkCoverLetter(text: string, length: CoverLetterLength, 
 }
 
 export async function aiCoverLetterModel(userId: number, options: StreamTextOptions): Promise<string> {
-  const { stream } = await streamText(userId, options);
+  const { stream } = await streamText(userId, { callLabel: "cover_letter", ...options });
   return new Response(stream).text();
 }
 

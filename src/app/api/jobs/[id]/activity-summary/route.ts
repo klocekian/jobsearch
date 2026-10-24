@@ -30,6 +30,8 @@ export const POST = withUser<Params>(async (_request, userId, ctx) => {
       schema: JobActivitySchema,
       schemaName: "JobActivity",
       maxTokens: 1024,
+      callLabel: "activity_summary",
+      thinking: "off",
     });
     const updated = await updateJob(job.id, { activity_summary: serializeActivity(data, job, "ai") });
     return NextResponse.json({ job: updated });

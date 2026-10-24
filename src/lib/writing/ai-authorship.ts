@@ -54,6 +54,7 @@ export async function assessAIAuthorship(userId: number, text: string, documentT
     schema: ResultSchema,
     schemaName: "AIDetectionResult",
     maxTokens: 4000,
+    callLabel: "ai_authorship",
   });
   const confidence = clamp(data.confidence);
   return {

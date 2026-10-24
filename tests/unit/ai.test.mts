@@ -22,6 +22,11 @@ const { upsertUserAIProvider } = await import("@/lib/db/ai-providers");
 const { upsertCandidateDoc } = await import("@/lib/db/candidate-docs");
 const { addJob, runAiFitness } = await import("@/lib/services/jobs");
 const { FitnessResultSchema } = await import("@/lib/fitness/schema");
+const { extractJobPosting } = await import("@/lib/job-extraction");
+const { parseResumeWithAI } = await import("@/lib/resume/parse-with-ai");
+const { assessAIAuthorship } = await import("@/lib/writing/ai-authorship");
+const { streamCoverLetter } = await import("@/lib/writing/cover-letter");
+const { streamResumeRewrite } = await import("@/lib/writing/rewrite-resume");
 
 // ── fake network ──
 type Body = Record<string, unknown> & { model?: string; tool_choice?: string; tools?: { function: { name: string } }[]; max_tokens?: number };
@@ -112,6 +117,14 @@ describe("gemini", () => {
     assert.equal(contents.at(-1)?.parts[0].text, "profiles\nposting");
     assert.equal(JSON.stringify(calls[0].body).includes("cache_control"), false);
     assert.equal(JSON.stringify(calls[0].body).includes("thinking"), false);
+  });
+
+  it("a labeled extraction call leaves Gemini's request format unchanged", async () => {
+    const posting = { company: "Acme", jobTitle: "Engineer", location: "", remoteType: "", salaryText: "", jobDescription: "Build systems." };
+    handler = () => json({ candidates: [{ content: { parts: [{ text: JSON.stringify(posting) }] } }] });
+    assert.equal((await extractJobPosting(1, { text: "Acme needs an engineer." }))?.jobTitle, "Engineer");
+    assert.equal(Object.hasOwn(calls[0].body, "thinking"), false);
+    assert.equal(Object.hasOwn(calls[0].body, "callLabel"), false);
   });
 
   it("a rejected key is auth / 502 — our own 401 means not signed in", async () => {
@@ -222,6 +235,55 @@ describe("claude (SDK)", () => {
     assert.equal(result.result.score, 6);
     assert.equal(result.result.band, "target");
     assert.equal(result.job?.fitness_score, 6);
+  });
+
+  it("labels extraction and authorship calls while disabling thinking only for extraction", async () => {
+    const logs: string[] = [];
+    const originalLog = console.log;
+    console.log = (...args: unknown[]) => { logs.push(args.join(" ")); };
+    try {
+      const answers = [
+        { company: "Acme", jobTitle: "Engineer", location: "", remoteType: "", salaryText: "", jobDescription: "Build systems." },
+        { name: "A", headline: "", location: "", phone: "", email: "", website: "", linkedin: "", github: "", substack: "", summary: "", experience: [], education: [], skills: "", additionalSections: [] },
+        { confidence: 12, patterns: [] },
+      ];
+      handler = () => message([{ type: "text", text: JSON.stringify(answers.shift()) }]);
+      assert.equal((await extractJobPosting(2, { text: "Acme needs an engineer." }))?.jobTitle, "Engineer");
+      assert.equal((await parseResumeWithAI(2, "A\nEngineer")).name, "A");
+      assert.equal((await assessAIAuthorship(2, "Built systems.")).confidence, 12);
+    } finally {
+      console.log = originalLog;
+    }
+    assert.deepEqual(calls.map(({ body }) => body.thinking), [
+      { type: "disabled" }, { type: "disabled" }, undefined,
+    ]);
+    assert.deepEqual(logs.map((line) => JSON.parse(line).call), ["job_extraction", "resume_parse", "ai_authorship"]);
+  });
+
+  it("labels both writing streams without disabling thinking", async () => {
+    const logs: string[] = [];
+    const originalLog = console.log;
+    console.log = (...args: unknown[]) => { logs.push(args.join(" ")); };
+    const streamMessage = { id: "m", type: "message", role: "assistant", model: "claude-opus-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } };
+    const events = [
+      ["message_start", { type: "message_start", message: streamMessage }],
+      ["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "", citations: null } }],
+      ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Done." } }],
+      ["content_block_stop", { type: "content_block_stop", index: 0 }],
+      ["message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 2 } }],
+      ["message_stop", { type: "message_stop" }],
+    ];
+    handler = () => new Response(events.map(([name, event]) => `event: ${name}\ndata: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+    try {
+      const letter = { company: "Acme", jobTitle: "Engineer", jobText: "Build systems", resumeText: "Built systems", interests: "", context: "" };
+      assert.equal(await new Response(await streamCoverLetter(2, letter)).text(), "Done.");
+      const rewrite = { ...letter, missingSkills: [], aiTells: [] };
+      assert.equal(await new Response(await streamResumeRewrite(2, rewrite)).text(), "Done.");
+    } finally {
+      console.log = originalLog;
+    }
+    assert.deepEqual(calls.map(({ body }) => Object.hasOwn(body, "thinking")), [false, false]);
+    assert.deepEqual(logs.map((line) => JSON.parse(line).call), ["cover_letter", "resume_rewrite"]);
   });
 
   it("a refusal is rejected", async () => {

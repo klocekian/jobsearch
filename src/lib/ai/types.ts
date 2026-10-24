@@ -66,6 +66,8 @@ export interface GenerateTextOptions {
   prompt: string;
   maxTokens?: number;
   model?: string;
+  /** Label for provider usage logs. */
+  callLabel?: string;
 }
 
 export interface StreamTextOptions extends GenerateTextOptions {
@@ -78,8 +80,6 @@ export interface GenerateStructuredOptions<T> extends GenerateTextOptions {
   schemaName?: string;
   /** Static user-message text before prompt; Claude may cache this prefix. */
   cachePrefix?: string;
-  /** Label for provider usage logs. */
-  callLabel?: string;
   /** Disable Claude thinking for this structured call; other providers ignore it. */
   thinking?: "off";
   /**
