@@ -283,7 +283,10 @@ export async function runAiFitness(userId: number | null, job: JobRow, force = f
   const prompt = buildFitnessPostingMessage(posting);
   const { provider: selectedProvider, model: selectedModel } = await resolveAICredentials(userId);
   const aiCacheHash = createHash("sha256")
-    .update(JSON.stringify([FITNESS_SYSTEM_PROMPT, cachePrefix, prompt, `${selectedProvider}:${selectedModel}`]))
+    .update(JSON.stringify([
+      FITNESS_SYSTEM_PROMPT, cachePrefix, prompt, `${selectedProvider}:${selectedModel}`,
+      job.company, job.title, job.location, job.salary_text,
+    ]))
     .digest("hex");
   if (!force && job.fitness_report) {
     try {

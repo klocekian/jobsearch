@@ -104,10 +104,26 @@ it("caches identical AI inputs without a provider call or rate-limit spend, and 
   assert.equal(postingRun.data.cached, undefined);
   assert.notEqual(postingRun.data.result.ai_cache_hash, profileRun.data.result.ai_cache_hash);
 
+  const changedCompany = await app.req("PATCH", `/api/jobs/${jobId}`, { body: { company: "New Acme" } });
+  assert.equal(changedCompany.status, 200, changedCompany.text);
+  const companyRun = await run();
+  assert.equal(companyRun.status, 200, companyRun.text);
+  assert.equal(companyRun.data.cached, undefined);
+  assert.notEqual(companyRun.data.result.ai_cache_hash, postingRun.data.result.ai_cache_hash);
+  assert.equal(companyRun.data.result.company, "New Acme");
+  const callsAfterCompany = requests.length;
+  const spendAfterCompany = await countSpend();
+  const companyHit = await run();
+  assert.equal(companyHit.status, 200, companyHit.text);
+  assert.equal(companyHit.data.cached, true);
+  assert.deepEqual(companyHit.data.result, companyRun.data.result);
+  assert.equal(requests.length, callsAfterCompany);
+  assert.equal(await countSpend(), spendAfterCompany);
+
   await app.db.execute({ sql: "INSERT INTO user_ai_providers (user_id, provider, api_key, model, is_active) VALUES (1, 'claude', 'sk-ant-test', 'claude-sonnet-5', 1)", args: [] });
   const modelRun = await run();
   assert.equal(modelRun.data.cached, undefined);
-  assert.notEqual(modelRun.data.result.ai_cache_hash, postingRun.data.result.ai_cache_hash);
+  assert.notEqual(modelRun.data.result.ai_cache_hash, companyRun.data.result.ai_cache_hash);
   assert.equal(requests.at(-1).model, "claude-sonnet-5");
 
   const legacy = { ...modelRun.data.result };
@@ -118,5 +134,5 @@ it("caches identical AI inputs without a provider call or rate-limit spend, and 
   assert.equal(legacyRun.status, 200, legacyRun.text);
   assert.equal(legacyRun.data.cached, undefined);
   assert.match(legacyRun.data.result.ai_cache_hash, /^[a-f0-9]{64}$/);
-  assert.equal(requests.length, callsAfterFirst + 5);
+  assert.equal(requests.length, callsAfterFirst + 6);
 });
