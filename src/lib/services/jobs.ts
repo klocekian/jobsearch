@@ -14,9 +14,9 @@ import { looksLikeHtml, normalizePostingText } from "@/lib/html-text";
 import { STATUS_OPTIONS, TERMINAL_STATUSES } from "@/lib/status";
 import { checkJobStatus, type JobCheckResult } from "@/lib/job-status-check";
 import { evaluateFitnessDeterministic } from "@/lib/fitness/deterministic";
-import { FitnessResultSchema, type FitnessResult } from "@/lib/fitness/schema";
+import { FitnessResultSchema, type FitnessReport, type FitnessResult } from "@/lib/fitness/schema";
 import type { MatchReport } from "@/lib/analysis/types";
-import { FITNESS_SYSTEM_PROMPT, buildFitnessCachePrefix, buildFitnessPostingMessage } from "@/lib/fitness/prompt";
+import { FITNESS_SYSTEM_PROMPT, MAX_POSTING_CHARS, buildFitnessCachePrefix, buildFitnessPostingMessage } from "@/lib/fitness/prompt";
 import { normalizeFitnessPayload } from "@/lib/fitness/normalize";
 import { generateStructured, type AIUsage } from "@/lib/ai";
 import { spend } from "@/lib/rate-limit";
@@ -227,7 +227,7 @@ export function completeFitnessResult(raw: FitnessResult, job: JobRow): FitnessR
   };
 }
 
-type FitnessRun = { result: FitnessResult; model: string; job: JobRow | undefined; usage?: AIUsage };
+type FitnessRun = { result: FitnessReport; model: string; job: JobRow | undefined; usage?: AIUsage };
 
 /** Make a fitness report the job's current one. */
 export function saveFitnessResult(job: Pick<JobRow, "id">, result: FitnessResult): Promise<JobRow | undefined> {
@@ -274,6 +274,9 @@ export async function runRuleBasedFitness(userId: number | null, job: JobRow): P
 /** The full reasoned check with the user's AI provider. Throws MissingCandidateDocsError first if it can't be grounded. */
 export async function runAiFitness(userId: number | null, job: JobRow): Promise<FitnessRun> {
   const posting = postingOf(job);
+  const truncation = posting.length > MAX_POSTING_CHARS
+    ? { posting_truncated: true as const, posting_original_length: posting.length }
+    : {};
   const { profile, gaps } = await requireCandidateDocs(userId);
   const { data, model, provider, usage } = await generateStructured(userId, {
     system: FITNESS_SYSTEM_PROMPT,
@@ -287,7 +290,7 @@ export async function runAiFitness(userId: number | null, job: JobRow): Promise<
     // The report is long and the model reasons through every requirement.
     maxTokens: 8192,
   });
-  const result = completeFitnessResult(data, job);
+  const result: FitnessReport = { ...completeFitnessResult(data, job), ...truncation };
   const label = `${provider}:${model}`;
   return { result, model: label, usage, job: await saveFitnessResult(job, result) };
 }

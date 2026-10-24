@@ -235,6 +235,23 @@ describe("claude (SDK)", () => {
     assert.equal(result.result.score, 6);
     assert.equal(result.result.band, "target");
     assert.equal(result.job?.fitness_score, 6);
+    assert.equal(result.result.posting_truncated, undefined);
+    assert.equal(result.result.posting_original_length, undefined);
+
+    const longPosting = "x".repeat(40_017);
+    const longRun = await runAiFitness(2, { ...job, posting_text: `  ${longPosting}  ` });
+    assert.equal(longRun.result.posting_truncated, true);
+    assert.equal(longRun.result.posting_original_length, 40_017);
+    assert.equal(JSON.parse(longRun.job?.fitness_report ?? "{}").posting_original_length, 40_017);
+    const longMessage = (calls[1].body.messages as { content: { text: string }[] }[])[0].content.at(-1)?.text;
+    assert.equal(longMessage, `<posting>\n${"x".repeat(40_000)}\n[truncated]\n</posting>\n\nRun the fitness check.`);
+
+    const exactRun = await runAiFitness(2, { ...job, posting_text: "x".repeat(40_000) });
+    assert.equal(exactRun.result.posting_truncated, undefined);
+    assert.equal(exactRun.result.posting_original_length, undefined);
+    assert.equal(JSON.parse(exactRun.job?.fitness_report ?? "{}").posting_truncated, undefined);
+    const exactMessage = (calls[2].body.messages as { content: { text: string }[] }[])[0].content.at(-1)?.text;
+    assert.equal(exactMessage, `<posting>\n${"x".repeat(40_000)}\n</posting>\n\nRun the fitness check.`);
   });
 
   it("labels extraction and authorship calls while disabling thinking only for extraction", async () => {

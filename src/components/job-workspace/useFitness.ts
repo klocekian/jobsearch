@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { apiSend, errorMessage } from "@/lib/api-client";
 import { renderFitnessText } from "@/lib/fitness/render";
-import type { FitnessResult } from "@/lib/fitness/schema";
+import type { FitnessReport } from "@/lib/fitness/schema";
 import type { JobRow } from "@/lib/db/jobs";
 
 interface UseFitnessArgs {
@@ -31,9 +31,9 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
   // Derived, not stored: the job row is the source of truth for a saved
   // report, so a re-fetch after saving updates this with no extra state.
   const reportJson = job?.fitness_report ?? null;
-  const saved = useMemo<FitnessResult | null>(() => {
+  const saved = useMemo<FitnessReport | null>(() => {
     if (!reportJson) return null;
-    try { return JSON.parse(reportJson) as FitnessResult; } catch { return null; }
+    try { return JSON.parse(reportJson) as FitnessReport; } catch { return null; }
   }, [reportJson]);
   const runAt = job?.fitness_run_at ?? null;
   // Which method produced the report, known only for a run made in this session.
@@ -46,7 +46,7 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
     setNotesFlash(false);
     try {
       // The route saves the run itself and returns the updated job.
-      const data = await apiSend<{ result?: FitnessResult; model?: string; job?: JobRow }>(
+      const data = await apiSend<{ result?: FitnessReport; model?: string; job?: JobRow }>(
         "/api/fitness-check", "POST", { job_id: jobId, use_ai: useAi },
       );
       if (!data.result) {

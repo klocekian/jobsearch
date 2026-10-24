@@ -42,6 +42,10 @@ export const POST = withUser(async (request, userId) => {
     const run = useAi ? await runAiFitness(userId, job) : await runRuleBasedFitness(userId, job);
     return NextResponse.json({
       result: run.result,
+      ...(run.result.posting_truncated ? {
+        posting_truncated: true,
+        posting_original_length: run.result.posting_original_length,
+      } : {}),
       text: renderFitnessText(run.result),
       model: run.model,
       ...(run.usage ? { usage: run.usage } : {}),
