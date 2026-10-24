@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { createHash } from "node:crypto";
 import {
   createJob,
   findMatchingJob,
@@ -18,7 +19,7 @@ import { FitnessResultSchema, type FitnessReport, type FitnessResult } from "@/l
 import type { MatchReport } from "@/lib/analysis/types";
 import { FITNESS_SYSTEM_PROMPT, MAX_POSTING_CHARS, buildFitnessCachePrefix, buildFitnessPostingMessage } from "@/lib/fitness/prompt";
 import { normalizeFitnessPayload } from "@/lib/fitness/normalize";
-import { generateStructured, type AIUsage } from "@/lib/ai";
+import { generateStructured, resolveAICredentials, type AIUsage } from "@/lib/ai";
 import { spend } from "@/lib/rate-limit";
 
 // The job rules both front doors share: the API routes (the app and the
@@ -227,7 +228,7 @@ export function completeFitnessResult(raw: FitnessResult, job: JobRow): FitnessR
   };
 }
 
-type FitnessRun = { result: FitnessReport; model: string; job: JobRow | undefined; usage?: AIUsage };
+type FitnessRun = { result: FitnessReport; model: string; job: JobRow | undefined; usage?: AIUsage; cached?: true };
 
 /** Make a fitness report the job's current one. */
 export function saveFitnessResult(job: Pick<JobRow, "id">, result: FitnessResult): Promise<JobRow | undefined> {
@@ -272,16 +273,30 @@ export async function runRuleBasedFitness(userId: number | null, job: JobRow): P
 }
 
 /** The full reasoned check with the user's AI provider. Throws MissingCandidateDocsError first if it can't be grounded. */
-export async function runAiFitness(userId: number | null, job: JobRow): Promise<FitnessRun> {
+export async function runAiFitness(userId: number | null, job: JobRow, force = false): Promise<FitnessRun> {
   const posting = postingOf(job);
   const truncation = posting.length > MAX_POSTING_CHARS
     ? { posting_truncated: true as const, posting_original_length: posting.length }
     : {};
   const { profile, gaps } = await requireCandidateDocs(userId);
+  const cachePrefix = buildFitnessCachePrefix({ profile, gaps });
+  const prompt = buildFitnessPostingMessage(posting);
+  const { provider: selectedProvider, model: selectedModel } = await resolveAICredentials(userId);
+  const aiCacheHash = createHash("sha256")
+    .update(JSON.stringify([FITNESS_SYSTEM_PROMPT, cachePrefix, prompt, `${selectedProvider}:${selectedModel}`]))
+    .digest("hex");
+  if (!force && job.fitness_report) {
+    try {
+      const saved = JSON.parse(job.fitness_report) as FitnessReport;
+      if (saved.ai_cache_hash === aiCacheHash && saved.ai_model) {
+        return { result: saved, model: saved.ai_model, job, cached: true };
+      }
+    } catch { /* An older or invalid report is a cache miss. */ }
+  }
   const { data, model, provider, usage } = await generateStructured(userId, {
     system: FITNESS_SYSTEM_PROMPT,
-    cachePrefix: buildFitnessCachePrefix({ profile, gaps }),
-    prompt: buildFitnessPostingMessage(posting),
+    cachePrefix,
+    prompt,
     callLabel: "fitness",
     thinking: "off",
     schema: FitnessResultSchema,
@@ -290,7 +305,7 @@ export async function runAiFitness(userId: number | null, job: JobRow): Promise<
     // The report is long and the model reasons through every requirement.
     maxTokens: 8192,
   });
-  const result: FitnessReport = { ...completeFitnessResult(data, job), ...truncation };
   const label = `${provider}:${model}`;
+  const result: FitnessReport = { ...completeFitnessResult(data, job), ...truncation, ai_cache_hash: aiCacheHash, ai_model: label };
   return { result, model: label, usage, job: await saveFitnessResult(job, result) };
 }

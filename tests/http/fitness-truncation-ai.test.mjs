@@ -55,3 +55,68 @@ it("returns and saves the AI posting warning only beyond the trimmed cap", async
   assert.doesNotMatch(postingBlocks[1], /\[truncated\]/);
   assert.doesNotMatch(postingBlocks[2], /\[truncated\]/);
 });
+
+it("caches identical AI inputs without a provider call or rate-limit spend, and invalidates changed inputs", async () => {
+  const created = await app.req("POST", "/api/jobs", {
+    body: { company: "Acme", title: "Cache test", posting_text: "x".repeat(40_017) },
+  });
+  assert.equal(created.status, 201, created.text);
+  const jobId = created.data.job.id;
+  const run = (force = false) => app.req("POST", "/api/fitness-check", { body: { job_id: jobId, use_ai: true, ...(force ? { force: true } : {}) } });
+  const countSpend = async () => {
+    const row = await app.db.execute("SELECT COALESCE(SUM(count), 0) AS count FROM rate_limits WHERE user_id = 1 AND bucket = 'ai'");
+    return Number(row.rows[0].count);
+  };
+  const first = await run();
+  assert.equal(first.status, 200, first.text);
+  assert.equal(first.data.cached, undefined);
+  assert.match(first.data.result.ai_cache_hash, /^[a-f0-9]{64}$/);
+  assert.equal(first.data.result.ai_model, "claude:claude-opus-5");
+  const callsAfterFirst = requests.length;
+  const spendAfterFirst = await countSpend();
+  const hit = await run();
+  assert.equal(hit.status, 200, hit.text);
+  assert.equal(hit.data.cached, true);
+  assert.equal(hit.data.run_at, first.data.run_at);
+  assert.equal(hit.data.job.fitness_run_at, first.data.job.fitness_run_at);
+  assert.deepEqual(hit.data.result, first.data.result);
+  assert.equal(hit.data.posting_truncated, true);
+  assert.equal(hit.data.posting_original_length, 40_017);
+  assert.equal(requests.length, callsAfterFirst);
+  assert.equal(await countSpend(), spendAfterFirst);
+
+  const forced = await run(true);
+  assert.equal(forced.status, 200, forced.text);
+  assert.equal(forced.data.cached, undefined);
+  assert.equal(forced.data.result.ai_cache_hash, first.data.result.ai_cache_hash);
+  assert.equal(requests.length, callsAfterFirst + 1);
+  assert.equal(await countSpend(), spendAfterFirst + 1);
+
+  const changedProfile = await app.req("PUT", "/api/candidate-docs", { body: { profile: "Built different systems.", gaps: "No hard gaps." } });
+  assert.equal(changedProfile.status, 200, changedProfile.text);
+  const profileRun = await run();
+  assert.equal(profileRun.data.cached, undefined);
+  assert.notEqual(profileRun.data.result.ai_cache_hash, forced.data.result.ai_cache_hash);
+
+  const changedPosting = await app.req("PATCH", `/api/jobs/${jobId}`, { body: { posting_text: "y" + "x".repeat(40_016) } });
+  assert.equal(changedPosting.status, 200, changedPosting.text);
+  const postingRun = await run();
+  assert.equal(postingRun.data.cached, undefined);
+  assert.notEqual(postingRun.data.result.ai_cache_hash, profileRun.data.result.ai_cache_hash);
+
+  await app.db.execute({ sql: "INSERT INTO user_ai_providers (user_id, provider, api_key, model, is_active) VALUES (1, 'claude', 'sk-ant-test', 'claude-sonnet-5', 1)", args: [] });
+  const modelRun = await run();
+  assert.equal(modelRun.data.cached, undefined);
+  assert.notEqual(modelRun.data.result.ai_cache_hash, postingRun.data.result.ai_cache_hash);
+  assert.equal(requests.at(-1).model, "claude-sonnet-5");
+
+  const legacy = { ...modelRun.data.result };
+  delete legacy.ai_cache_hash;
+  delete legacy.ai_model;
+  await app.db.execute({ sql: "UPDATE jobs SET fitness_report = ? WHERE id = ?", args: [JSON.stringify(legacy), jobId] });
+  const legacyRun = await run();
+  assert.equal(legacyRun.status, 200, legacyRun.text);
+  assert.equal(legacyRun.data.cached, undefined);
+  assert.match(legacyRun.data.result.ai_cache_hash, /^[a-f0-9]{64}$/);
+  assert.equal(requests.length, callsAfterFirst + 5);
+});

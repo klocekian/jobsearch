@@ -13,16 +13,19 @@ export const maxDuration = 300;
 const RequestSchema = z.object({
   job_id: z.number().int().positive(),
   use_ai: z.boolean().optional(),
+  force: z.boolean().optional(),
 });
 
 export const POST = withUser(async (request, userId) => {
   let jobId: number;
   let useAi = false;
+  let force = false;
   try {
     const body: unknown = await request.json();
     const parsed = RequestSchema.parse(body);
     jobId = parsed.job_id;
     useAi = !!parsed.use_ai;
+    force = !!parsed.force;
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Invalid request.";
     return NextResponse.json({ error: message }, { status: 400 });
@@ -39,9 +42,10 @@ export const POST = withUser(async (request, userId) => {
   }
 
   try {
-    const run = useAi ? await runAiFitness(userId, job) : await runRuleBasedFitness(userId, job);
+    const run = useAi ? await runAiFitness(userId, job, force) : await runRuleBasedFitness(userId, job);
     return NextResponse.json({
       result: run.result,
+      ...(run.cached ? { cached: true } : {}),
       ...(run.result.posting_truncated ? {
         posting_truncated: true,
         posting_original_length: run.result.posting_original_length,

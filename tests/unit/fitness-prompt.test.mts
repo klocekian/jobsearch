@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FitnessReportView } from "@/components/FitnessReportView";
+import { FitnessTab } from "@/components/job-workspace/FitnessTab";
+import type { useFitness } from "@/components/job-workspace/useFitness";
+import type { JobRow } from "@/lib/db/jobs";
 import { FitnessResultSchema } from "@/lib/fitness/schema";
 import {
   buildFitnessCachePrefix,
@@ -34,4 +37,20 @@ it("shows the saved posting warning only when the AI result says it was truncate
   assert.match(html, /Only part of this posting was analyzed/);
   assert.match(html, /40,017 characters/);
   assert.match(html, /first 40,000/);
+});
+
+it("shows the cached run time and Run again action only after a cache hit", () => {
+  const runAt = "2026-10-23T12:00:00.000Z";
+  const report = FitnessResultSchema.parse({ score: 6 });
+  const job = { id: 12, posting_text: "Build systems." } as JobRow;
+  const base = { saved: report, runAt, method: "AI · claude", running: false, saving: false, error: null, notesFlash: false,
+    run: async () => {}, addToNotes: async () => {}, setError: () => {} };
+  const render = (cachedRun: { jobId: number; runAt: string } | null) => renderToStaticMarkup(createElement(FitnessTab, {
+    job, fitness: { ...base, cachedRun } as ReturnType<typeof useFitness>, withAi: true,
+    onWithAiChange: () => {}, onEditProfile: () => {},
+  }));
+  assert.doesNotMatch(render(null), /Unchanged since/);
+  const html = render({ jobId: 12, runAt });
+  assert.match(html, /Unchanged since/);
+  assert.match(html, /Run again/);
 });

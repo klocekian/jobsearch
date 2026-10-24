@@ -96,6 +96,8 @@ export type FitnessResult = z.infer<typeof FitnessResultSchema>;
 export type FitnessReport = FitnessResult & {
   posting_truncated?: true;
   posting_original_length?: number;
+  ai_cache_hash?: string;
+  ai_model?: string;
 };
 export type FitnessRequirement = z.infer<typeof RequirementSchema>;
 export type FitnessPreferred = z.infer<typeof PreferredSchema>;

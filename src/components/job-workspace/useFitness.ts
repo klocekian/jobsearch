@@ -28,6 +28,7 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notesFlash, setNotesFlash] = useState(false);
+  const [cachedRun, setCachedRun] = useState<{ jobId: number; runAt: string } | null>(null);
   // Derived, not stored: the job row is the source of truth for a saved
   // report, so a re-fetch after saving updates this with no extra state.
   const reportJson = job?.fitness_report ?? null;
@@ -39,21 +40,23 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
   // Which method produced the report, known only for a run made in this session.
   const [method, setMethod] = useState<string | null>(null);
 
-  const run = useCallback(async (useAi = false) => {
+  const run = useCallback(async (useAi = false, force = false) => {
     if (!job || !job.posting_text.trim()) return;
     setRunning(true);
     setError(null);
     setNotesFlash(false);
+    setCachedRun(null);
     try {
       // The route saves the run itself and returns the updated job.
-      const data = await apiSend<{ result?: FitnessReport; model?: string; job?: JobRow }>(
-        "/api/fitness-check", "POST", { job_id: jobId, use_ai: useAi },
+      const data = await apiSend<{ result?: FitnessReport; model?: string; job?: JobRow; cached?: true; run_at?: string | null }>(
+        "/api/fitness-check", "POST", { job_id: jobId, use_ai: useAi, ...(force ? { force: true } : {}) },
       );
       if (!data.result) {
         setError("Fitness check failed.");
         return;
       }
       setMethod(data.model ? methodLabel(data.model) : null);
+      setCachedRun(data.cached && data.run_at ? { jobId, runAt: data.run_at } : null);
       if (data.job) setJob(data.job);
       else await refetchJob();
     } catch (err) {
@@ -89,7 +92,7 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
   };
 
   return {
-    saved, runAt, method,
+    saved, runAt, method, cachedRun: cachedRun?.jobId === jobId ? cachedRun : null,
     running, saving, error, setError, notesFlash,
     run, addToNotes,
   };
