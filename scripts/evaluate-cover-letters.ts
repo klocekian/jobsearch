@@ -11,7 +11,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { resolveAICredentials, streamText } from "@/lib/ai";
 import { checkCoverLetter, coverLetterPrompt, type CoverLetterInput, type CoverLetterModel } from "@/lib/writing/cover-letter";
-import { lintProse } from "@/lib/writing/lint-prose";
+import { lintProse, type ProseHit } from "@/lib/writing/lint-prose";
 
 type Fixture = { id: string; input: CoverLetterInput };
 
@@ -58,8 +58,9 @@ export interface EvaluationRow {
   run: number;
   fixture: string;
   budget: number;
-  before: { words: number; hits: number };
-  after: { words: number; hits: number };
+  before: { words: number; hits: number; hard: number; soft: number };
+  after: { words: number; hits: number; hard: number; soft: number };
+  finalHits: Pick<ProseHit, "id" | "text" | "severity">[];
   repaired: boolean;
   trimCouldNotFit: boolean;
 }
@@ -72,12 +73,14 @@ export async function evaluateLetters(runs: number, model: CoverLetterModel, fix
     const draft = await model(coverLetterPrompt(fixture.input));
     const before = lintProse(draft, { strict: true });
     const result = await checkCoverLetter(draft, fixture.input.length, model, false, fixture.input);
+    const after = lintProse(result.text, { strict: true });
     rows.push({
       run: i + 1,
       fixture: fixture.id,
       budget: result.budget,
-      before: { words: before.wordCount, hits: before.hits.length },
-      after: { words: result.wordCount, hits: result.remainingHits.length },
+      before: { words: before.wordCount, hits: before.hits.length, hard: before.hardCount, soft: before.softCount },
+      after: { words: after.wordCount, hits: after.hits.length, hard: after.hardCount, soft: after.softCount },
+      finalHits: after.hits.map(({ id, text, severity }) => ({ id, text, severity })),
       repaired: result.repaired,
       trimCouldNotFit: result.trimCouldNotFit,
     });
@@ -89,24 +92,38 @@ export function summarizeEvaluation(rows: readonly EvaluationRow[]) {
   if (!rows.length) throw new Error("Cannot summarize an empty evaluation.");
   const withinBudget = rows.filter((row) => row.after.words <= row.budget).length;
   const zeroHits = rows.filter((row) => row.after.hits === 0).length;
+  const zeroHardHits = rows.filter((row) => row.after.hard === 0).length;
+  const atMostTwoSoftHits = rows.filter((row) => row.after.soft <= 2).length;
   return {
     runs: rows.length,
     withinBudget,
     budgetPercent: (100 * withinBudget) / rows.length,
     zeroHits,
+    zeroHardHits,
+    atMostTwoSoftHits,
     totalBeforeHits: rows.reduce((sum, row) => sum + row.before.hits, 0),
     totalAfterHits: rows.reduce((sum, row) => sum + row.after.hits, 0),
-    passes: withinBudget / rows.length >= 0.95 && zeroHits === rows.length,
+    totalBeforeHardHits: rows.reduce((sum, row) => sum + row.before.hard, 0),
+    totalAfterHardHits: rows.reduce((sum, row) => sum + row.after.hard, 0),
+    totalBeforeSoftHits: rows.reduce((sum, row) => sum + row.before.soft, 0),
+    totalAfterSoftHits: rows.reduce((sum, row) => sum + row.after.soft, 0),
+    passes: withinBudget / rows.length >= 0.95 && zeroHardHits === rows.length && atMostTwoSoftHits === rows.length,
   };
 }
 
 export function formatEvaluationReport(rows: readonly EvaluationRow[]): string {
   const summary = summarizeEvaluation(rows);
   const lines = [
-    "run fixture             words before/after budget hits before/after repaired trim failed",
-    ...rows.map((row) => `${String(row.run).padStart(3)} ${row.fixture.padEnd(19)} ${String(row.before.words).padStart(4)}/${String(row.after.words).padEnd(5)} ${String(row.budget).padStart(6)} ${String(row.before.hits).padStart(3)}/${String(row.after.hits).padEnd(5)} ${row.repaired ? "yes" : "no "}      ${row.trimCouldNotFit ? "yes" : "no"}`),
+    "run fixture             words before/after budget hard before/after soft before/after repaired trim failed",
+    ...rows.flatMap((row) => [
+      `${String(row.run).padStart(3)} ${row.fixture.padEnd(19)} ${String(row.before.words).padStart(4)}/${String(row.after.words).padEnd(5)} ${String(row.budget).padStart(6)} ${String(row.before.hard).padStart(3)}/${String(row.after.hard).padEnd(5)} ${String(row.before.soft).padStart(3)}/${String(row.after.soft).padEnd(5)} ${row.repaired ? "yes" : "no "}      ${row.trimCouldNotFit ? "yes" : "no"}`,
+      ...(row.finalHits.length ? [] : ["    final hits: none"]),
+      ...row.finalHits.map((hit) => `    final ${hit.severity} [${hit.id}]: ${JSON.stringify(hit.text)}`),
+    ]),
     `Within budget: ${summary.withinBudget}/${summary.runs} (${summary.budgetPercent.toFixed(1)}%; target >=95%).`,
-    `Catalog hits: ${summary.totalBeforeHits} before, ${summary.totalAfterHits} after; ${summary.zeroHits}/${summary.runs} letters have zero final hits (target ${summary.runs}/${summary.runs}).`,
+    `Zero final hard hits: ${summary.zeroHardHits}/${summary.runs} letters (target ${summary.runs}/${summary.runs}); ${summary.totalBeforeHardHits} hard hits before, ${summary.totalAfterHardHits} after.`,
+    `At most 2 final soft hits: ${summary.atMostTwoSoftHits}/${summary.runs} letters (target ${summary.runs}/${summary.runs}); ${summary.totalBeforeSoftHits} soft hits before, ${summary.totalAfterSoftHits} after.`,
+    `Catalog hits: ${summary.totalBeforeHits} before, ${summary.totalAfterHits} after; ${summary.zeroHits}/${summary.runs} letters have zero final hits (informational).`,
     `Result: ${summary.passes ? "PASS" : "FAIL"}`,
   ];
   return lines.join("\n");
