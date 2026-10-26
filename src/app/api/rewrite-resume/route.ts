@@ -1,6 +1,7 @@
+import { streamText, type StreamTextOptions } from "@/lib/ai";
 import { withUser } from "@/lib/api-auth";
 import { aiErrorResponse, parseBody, textStreamResponse } from "@/lib/api-response";
-import { RewriteInputSchema, streamResumeRewrite } from "@/lib/writing/rewrite-resume";
+import { RewriteInputSchema, aiResumeRewriteModel, checkResumeRewrite, generateResumeRewrite, resumeRewritePrompt } from "@/lib/writing/rewrite-resume";
 
 export const runtime = "nodejs";
 
@@ -8,7 +9,18 @@ export const POST = withUser(async (request, userId) => {
   const body = await parseBody(request, RewriteInputSchema);
   if (body.error) return body.error;
   try {
-    return textStreamResponse(await streamResumeRewrite(userId, body.data));
+    if (body.data.mode === "draft") {
+      const { stream } = await streamText(userId, resumeRewritePrompt(body.data));
+      return textStreamResponse(stream);
+    }
+    if (body.data.mode === "check" && !body.data.currentText?.trim()) {
+      return Response.json({ error: "currentText is required for check mode." }, { status: 400 });
+    }
+    const model = (options: StreamTextOptions) => aiResumeRewriteModel(userId, options);
+    const text = body.data.mode === "check"
+      ? await checkResumeRewrite(body.data.currentText!, body.data, model)
+      : await generateResumeRewrite(body.data, model);
+    return textStreamResponse(new Response(text).body!);
   } catch (err: unknown) {
     return aiErrorResponse(err, "Failed to rewrite the resume.");
   }

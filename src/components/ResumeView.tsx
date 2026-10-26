@@ -180,22 +180,31 @@ export function ResumeView({
     setGen({ kind: "loading" });
     setRewrite("");
     try {
-      const res = await apiFetch("/api/rewrite-resume", {
+      const requestBody = {
+        resumeText: resultRef.current || original,
+        jobText,
+        jobTitle,
+        company,
+        context: combinedContextText(materials),
+        missingSkills,
+        aiTells: (aiDetection?.patterns ?? [])
+          .filter((p) => p.signal >= 25)
+          .map((p) => ({ label: p.label, examples: p.examples.slice(0, 6) })),
+      };
+      const draftResponse = await apiFetch("/api/rewrite-resume", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          resumeText: resultRef.current || original,
-          jobText,
-          jobTitle,
-          company,
-          context: combinedContextText(materials),
-          missingSkills,
-          aiTells: (aiDetection?.patterns ?? [])
-            .filter((p) => p.signal >= 25)
-            .map((p) => ({ label: p.label, examples: p.examples.slice(0, 6) })),
-        }),
+        body: JSON.stringify({ ...requestBody, mode: "draft" }),
       });
-      const accumulated = await readTextStream(res, setRewrite);
+      const draft = await readTextStream(draftResponse, setRewrite);
+      setGen({ kind: "loading", message: "Checking…" });
+      const checkedResponse = await apiFetch("/api/rewrite-resume", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...requestBody, mode: "check", currentText: draft }),
+      });
+      const accumulated = await checkedResponse.text();
+      setRewrite(accumulated);
 
       rewriteRef.current = accumulated;
       setDismissed([]);
@@ -327,7 +336,7 @@ export function ResumeView({
         )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <Button
-            label={gen.kind === "loading" ? "Generating…" : hasRewrite ? "Regenerate" : "Generate"}
+            label={gen.kind === "loading" ? gen.message || "Generating…" : hasRewrite ? "Regenerate" : "Generate"}
             variant="secondary"
             size="sm"
             onClick={generate}

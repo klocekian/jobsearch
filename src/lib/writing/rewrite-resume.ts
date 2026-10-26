@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { streamText } from "@/lib/ai";
-import { AI_TELL_OPENERS, AI_TELL_WORDS } from "./ai-tells";
+import { streamText, type StreamTextOptions } from "@/lib/ai";
+import { AI_TELL_CATALOG } from "./ai-tells";
+import { lintProse } from "./lint-prose";
 
 // Full-resume tailored rewrite, returned as PLAIN TEXT (not structured JSON) so
 // the client can diff it against the original and re-parse it for PDF export.
@@ -9,6 +10,8 @@ import { AI_TELL_OPENERS, AI_TELL_WORDS } from "./ai-tells";
 
 export const RewriteInputSchema = z.object({
   resumeText: z.string().min(1).max(60_000),
+  mode: z.enum(["full", "draft", "check"]).default("full"),
+  currentText: z.string().max(60_000).optional(),
   jobText: z.string().min(1).max(40_000),
   company: z.string().max(200).default(""),
   jobTitle: z.string().max(200).default(""),
@@ -22,6 +25,13 @@ export const RewriteInputSchema = z.object({
 });
 
 export type RewriteInput = z.infer<typeof RewriteInputSchema>;
+export type ResumeRewriteModel = (options: StreamTextOptions) => Promise<string>;
+
+const hardBans = AI_TELL_CATALOG.filter((entry) => entry.severity === "hard")
+  .map((entry) => entry.kind === "structure" ? entry.promptExample : (entry.matcher as readonly string[]).join(", "))
+  .join("; ");
+const softFrames = AI_TELL_CATALOG.filter((entry) => entry.severity === "soft" && entry.promptExample)
+  .map((entry) => entry.promptExample).join(", ");
 
 const SYSTEM = [
   "You are an expert resume editor. Rewrite the candidate's resume so it is tailored to the target job, while keeping it truthful and in their voice.",
@@ -31,13 +41,9 @@ const SYSTEM = [
   "BE SURGICAL — this is critical. Make the MINIMUM changes needed. Reproduce the candidate's original wording verbatim wherever it already works, and only change a span of text when there is a concrete reason: to weave in a relevant keyword the experience genuinely supports, to sharpen a vague outcome, to fix a real weakness, or to remove an AI-writing tell (see below). Do NOT reword lines that are already fine, and do NOT restyle the whole resume.",
   "PRIORITY: when AI-authorship tells are listed below, you MUST rewrite each of those exact passages so the tell is gone, even if that means editing several lines — this is a targeted fix of flagged spans, not a free restyle. Keep every fact, number, name, and date intact.",
   "Preserve the candidate's exact wording, names, numbers, and dates unless a change is specifically justified by the rules above.",
-  "WRITE LIKE A HUMAN — REMOVE AI TELLS. The result must not read as AI-generated, and you should fix any such tells already present in the source:",
-  "- No antithesis / negative parallelism: avoid \"it's not X, it's Y\", \"not just X but Y\", \"not only ... but also\", and the \"X rather than Y\" contrast pattern (especially when repeated across bullets).",
-  "- No literary/thesis-style summary openers; write a plain, direct professional summary.",
-  "- Avoid rule-of-three triads used only for rhythm (rephrase or trim the list).",
-  "- No em-dashes or en-dashes as punctuation inside a sentence or bullet; use commas, periods, colons, or parentheses. You MAY keep the original's dashes only where they are separators in role/date headers (e.g. 'Director — Company', '2018 – 2023').",
-  `- Avoid AI buzzwords and filler: ${AI_TELL_WORDS.join(", ")}.`,
-  `- No stock openers or hype: ${AI_TELL_OPENERS.map((o) => `"${o}"`).join(", ")}.`,
+  `WRITE LIKE A HUMAN — REMOVE AI TELLS. Avoid these catalogued hard tells: ${hardBans}.`,
+  `Avoid repeated soft frames: ${softFrames}.`,
+  "Keep dashes in role/date headers; avoid them as prose punctuation.",
   "- Vary sentence structure and write plainly, concretely, and specifically.",
   "OUTPUT: return ONLY the full rewritten resume as plain text. No preamble, no commentary, no markdown code fences, no explanations.",
 ].join("\n");
@@ -73,7 +79,58 @@ function buildPrompt({ company, jobTitle, jobText, resumeText, context, missingS
   ].join("\n");
 }
 
-export async function streamResumeRewrite(userId: number, input: RewriteInput): Promise<ReadableStream<Uint8Array>> {
-  const { stream } = await streamText(userId, { system: SYSTEM, prompt: buildPrompt(input), maxTokens: 4096 });
-  return stream;
+function protectedTokens(line: string): string[] {
+  return [...line.matchAll(/\b\d[\d,.%/-]*\b|\b[A-Z][A-Za-z]+\b/g)]
+    .filter((match) => match.index !== 0 || /\d|^[A-Z]{2,}$/.test(match[0]))
+    .map((match) => match[0]).sort();
+}
+
+function safeRepair(draft: string, candidate: string, flaggedLines: Set<number>): boolean {
+  const before = draft.split("\n");
+  const after = candidate.split("\n");
+  return before.length === after.length && before.every((line, index) =>
+    flaggedLines.has(index)
+      ? JSON.stringify(protectedTokens(line)) === JSON.stringify(protectedTokens(after[index]))
+      : line === after[index]);
+}
+
+export function resumeRewritePrompt(input: RewriteInput): StreamTextOptions {
+  return { system: SYSTEM, prompt: buildPrompt(input), maxTokens: 4096 };
+}
+
+export async function checkResumeRewrite(draft: string, input: RewriteInput, model: ResumeRewriteModel): Promise<string> {
+  const check = lintProse(draft, { strict: true });
+  if (check.hardCount === 0 && check.softCount < 3) return draft;
+
+  const flaggedLines = new Set(check.hits.map((hit) => draft.slice(0, hit.start).split("\n").length - 1));
+  const flagged = check.hits.map((hit) => `"${hit.text}" (${hit.hint})`).join("; ");
+  const returned = await model({
+    system: "Repair only the flagged lines of this tailored resume. Return the full resume as plain text, with the same number of lines and every unflagged line byte-for-byte unchanged. Preserve all names, employers, titles, dates, numbers, metrics, skills, and other facts. Use the original resume and context as evidence; the draft is not evidence for new claims. Remove the flagged wording while keeping the meaning. No preamble or code fence.",
+    prompt: [
+      "=== ORIGINAL RESUME ===", input.resumeText,
+      "=== CANDIDATE CONTEXT ===", input.context,
+      "=== FLAGGED SPANS ===", flagged,
+      "=== FLAGGED LINE NUMBERS (1-based) ===", [...flaggedLines].map((index) => index + 1).join(", "),
+      "=== TAILORED DRAFT TO REPAIR ===", draft,
+      "Return the complete repaired resume with the same line count.",
+    ].join("\n"),
+    maxTokens: 4096,
+  });
+  // A model may append a final newline; preserve the draft's exact ending.
+  const candidate = returned.replace(/\n+$/, "") + (draft.match(/\n+$/)?.[0] ?? "");
+  // Keep the original draft if the repair changes unflagged prose or factual anchors.
+  if (!safeRepair(draft, candidate, flaggedLines)) return draft;
+  const after = lintProse(candidate, { strict: true });
+  if (after.hardCount > check.hardCount || (after.hardCount === check.hardCount && after.softCount >= check.softCount)) return draft;
+  return candidate;
+}
+
+export async function generateResumeRewrite(input: RewriteInput, model: ResumeRewriteModel): Promise<string> {
+  const draft = await model(resumeRewritePrompt(input));
+  return checkResumeRewrite(draft, input, model);
+}
+
+export async function aiResumeRewriteModel(userId: number, options: StreamTextOptions): Promise<string> {
+  const { stream } = await streamText(userId, options);
+  return new Response(stream).text();
 }

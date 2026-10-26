@@ -49,6 +49,18 @@ describe("server AI keys", () => {
     assert.equal(invalid.status, 400);
   });
 
+  it("checks a clean resume draft without a provider call and validates check mode", async () => {
+    const body = { resumeText: "Built a SQL dashboard.", jobText: "Build reporting tools." };
+    const clean = await app.req("POST", "/api/rewrite-resume", { as: OWNER, body: { ...body, mode: "check", currentText: "Built a SQL dashboard." } });
+    assert.equal(clean.status, 200);
+    assert.equal(clean.text, "Built a SQL dashboard.");
+    const invalid = await app.req("POST", "/api/rewrite-resume", { as: OWNER, body: { ...body, mode: "check" } });
+    assert.equal(invalid.status, 400);
+    const legacy = await app.req("POST", "/api/rewrite-resume", { as: OWNER, body });
+    assert.equal(legacy.status, 503);
+    assert.equal(legacy.data.code, "unavailable");
+  });
+
   it("the nav status reflects who can use AI", async () => {
     const owner = (await app.req("GET", "/api/auth/me", { as: OWNER })).data.user.aiStatus;
     assert.deepEqual([owner.connected, owner.source, owner.providerName], [true, "server", "Claude"]);
