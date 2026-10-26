@@ -56,9 +56,10 @@ export const claudeAdapter: ProviderAdapter = {
 
   async streamText(apiKey, options) {
     const started = performance.now();
+    const maxTokens = options.strictMaxTokens ? options.maxTokens ?? MIN_MAX_TOKENS : Math.max(options.maxTokens ?? 0, MIN_MAX_TOKENS);
     const rawStream = anthropicClient(apiKey).messages.stream({
       model: options.model,
-      max_tokens: options.strictMaxTokens ? options.maxTokens ?? MIN_MAX_TOKENS : Math.max(options.maxTokens ?? 0, MIN_MAX_TOKENS),
+      max_tokens: maxTokens,
       ...(options.strictMaxTokens ? { thinking: { type: "disabled" as const } } : {}),
       system: options.system,
       messages: [{ role: "user", content: options.prompt }],
@@ -87,6 +88,9 @@ export const claudeAdapter: ProviderAdapter = {
           for await (const event of rawStream) emit(controller, event);
           const final = await rawStream.finalMessage();
           logUsage(options.callLabel ?? "stream", options.model, started, final.usage);
+          if (final.stop_reason === "max_tokens") {
+            console.warn(JSON.stringify({ event: "ai_stream_stop", call: options.callLabel ?? "stream", model: options.model, stop_reason: final.stop_reason, max_tokens: maxTokens }));
+          }
           controller.close();
         } catch (err) {
           controller.error(toAIError(err));

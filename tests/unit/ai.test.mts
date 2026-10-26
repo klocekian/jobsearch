@@ -311,6 +311,30 @@ describe("claude (SDK)", () => {
     assert.deepEqual(logs.map((line) => JSON.parse(line).call), ["cover_letter", "resume_rewrite"]);
   });
 
+  it("logs a streamed max_tokens stop", async () => {
+    const events = [
+      { type: "message_start", message: { id: "m", type: "message", role: "assistant", model: "claude-sonnet-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 0 } } },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "An unfinished" } },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason: "max_tokens", stop_sequence: null }, usage: { output_tokens: 5 } },
+      { type: "message_stop" },
+    ];
+    handler = () => new Response(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+    const warnings: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (value) => { warnings.push(String(value)); };
+    try {
+      const { stream } = await ai.streamText(2, { prompt: "x", maxTokens: 1000, strictMaxTokens: true, callLabel: "cover_letter" });
+      assert.equal(await new Response(stream).text(), "An unfinished");
+    } finally {
+      console.warn = originalWarn;
+    }
+    assert.deepEqual(warnings.map((warning) => JSON.parse(warning)), [
+      { event: "ai_stream_stop", call: "cover_letter", model: "claude-sonnet-5", stop_reason: "max_tokens", max_tokens: 1000 },
+    ]);
+  });
+
   it("a refusal is rejected", async () => {
     handler = () => message([], "refusal");
     const err = await failure(ai.generateStructured(2, opts));
