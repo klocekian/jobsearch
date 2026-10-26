@@ -23,7 +23,8 @@ describe("cover letter prompt", () => {
       const options = coverLetterPrompt({ ...input, length });
       const budget = COVER_LETTER_BUDGETS[length];
       assert.match(options.system!, new RegExp(`at most ${budget} words in exactly 3 short paragraphs`));
-      assert.equal(options.maxTokens, budget * 2);
+      assert.ok((options.maxTokens ?? 0) >= budget * 4);
+      assert.equal(options.maxTokens, budget * 5);
       assert.equal(options.strictMaxTokens, true);
       assert.match(options.system!, /Never invent employers, titles, metrics, skills/);
     }
@@ -36,6 +37,18 @@ describe("cover letter prompt", () => {
       assert.ok(system.includes(entry.promptExample), entry.id);
     }
     assert.doesNotMatch(system, /\\b|\\s|\(\?:/);
+  });
+
+  it("gives every repair length at least four tokens per budget word", async () => {
+    for (const length of ["short", "standard", "detailed"] as const) {
+      const budget = COVER_LETTER_BUDGETS[length];
+      await checkCoverLetter("An unfinished closing", length, async (options) => {
+        assert.ok((options.maxTokens ?? 0) >= budget * 4);
+        assert.equal(options.maxTokens, budget * 5);
+        assert.equal(options.strictMaxTokens, true);
+        return sentence;
+      });
+    }
   });
 
   it("repairs only beyond the consumer thresholds", () => {
@@ -64,6 +77,9 @@ describe("cover letter pipeline", () => {
       if (calls === 2) {
         assert.match(options.prompt, /CANDIDATE RESUME/);
         assert.match(options.prompt, /at most 200 words/);
+        assert.ok((options.maxTokens ?? 0) >= COVER_LETTER_BUDGETS.standard * 4);
+        assert.equal(options.maxTokens, COVER_LETTER_BUDGETS.standard * 5);
+        assert.equal(options.strictMaxTokens, true);
       }
       return calls === 1 ? longLetter : sentence;
     };

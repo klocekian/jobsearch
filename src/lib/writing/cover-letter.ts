@@ -47,7 +47,7 @@ export function coverLetterPrompt(input: CoverLetterInput, voice?: VoiceProfile)
     input.interests.trim() ? `=== CANDIDATE INTEREST NOTE ===\n${input.interests.trim()}` : "",
     `Write the ${budget}-word maximum cover letter now.`,
   ].filter(Boolean).join("\n\n");
-  return { system, prompt, maxTokens: budget * 2, strictMaxTokens: true };
+  return { system, prompt, maxTokens: budget * 5, strictMaxTokens: true };
 }
 
 export function needsRepair({ wordCount, budget, hardCount, softCount }: { wordCount: number; budget: number; hardCount: number; softCount: number }): boolean {
@@ -90,7 +90,7 @@ export async function checkCoverLetter(text: string, length: CoverLetterLength, 
     finalText = await model({
       system: `Repair this cover letter. Return the full corrected letter body in exactly 3 short paragraphs and at most ${budget} words. Preserve facts and the candidate's meaning. Use only the resume, supplied context materials, and candidate interest note as evidence. The draft is not evidence; remove unsupported claims. Never invent facts. Use plain prose without em or en dashes.${guidance.instructions ? ` Follow this candidate writing voice where it is consistent with these rules: ${guidance.instructions}` : ""}`,
       prompt: `${grounding ? `=== CANDIDATE RESUME ===\n${grounding.resumeText}\n\n=== CANDIDATE CONTEXT MATERIALS ===\n${grounding.context}\n\n=== CANDIDATE INTEREST NOTE ===\n${grounding.interests}\n\n` : ""}Flagged spans and hints: ${flagged}\n\nOriginal draft:\n${text}\n\nReturn the full corrected letter, at most ${budget} words.`,
-      maxTokens: budget * 2,
+      maxTokens: budget * 5,
       strictMaxTokens: true,
     });
   }
