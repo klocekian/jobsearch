@@ -25,8 +25,8 @@ const { FitnessResultSchema } = await import("@/lib/fitness/schema");
 const { extractJobPosting } = await import("@/lib/job-extraction");
 const { parseResumeWithAI } = await import("@/lib/resume/parse-with-ai");
 const { assessAIAuthorship } = await import("@/lib/writing/ai-authorship");
-const { streamCoverLetter } = await import("@/lib/writing/cover-letter");
-const { streamResumeRewrite } = await import("@/lib/writing/rewrite-resume");
+const { aiCoverLetterModel, coverLetterPrompt, CoverLetterInputSchema } = await import("@/lib/writing/cover-letter");
+const { aiResumeRewriteModel, resumeRewritePrompt, RewriteInputSchema } = await import("@/lib/writing/rewrite-resume");
 
 // ── fake network ──
 type Body = Record<string, unknown> & { model?: string; tool_choice?: string; tools?: { function: { name: string } }[]; max_tokens?: number };
@@ -284,7 +284,7 @@ describe("claude (SDK)", () => {
     assert.deepEqual(logs.map((line) => JSON.parse(line).call), ["job_extraction", "resume_parse", "ai_authorship"]);
   });
 
-  it("labels both writing streams without disabling thinking", async () => {
+  it("labels both writing calls; only the strict-budget cover letter disables thinking", async () => {
     const logs: string[] = [];
     const originalLog = console.log;
     console.log = (...args: unknown[]) => { logs.push(args.join(" ")); };
@@ -299,14 +299,15 @@ describe("claude (SDK)", () => {
     ];
     handler = () => new Response(events.map(([name, event]) => `event: ${name}\ndata: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
     try {
-      const letter = { company: "Acme", jobTitle: "Engineer", jobText: "Build systems", resumeText: "Built systems", interests: "", context: "" };
-      assert.equal(await new Response(await streamCoverLetter(2, letter)).text(), "Done.");
-      const rewrite = { ...letter, missingSkills: [], aiTells: [] };
-      assert.equal(await new Response(await streamResumeRewrite(2, rewrite)).text(), "Done.");
+      const base = { company: "Acme", jobTitle: "Engineer", jobText: "Build systems", resumeText: "Built systems", interests: "", context: "" };
+      const letter = CoverLetterInputSchema.parse(base);
+      assert.equal(await aiCoverLetterModel(2, coverLetterPrompt(letter)), "Done.");
+      const rewrite = RewriteInputSchema.parse({ ...base, missingSkills: [], aiTells: [] });
+      assert.equal(await aiResumeRewriteModel(2, resumeRewritePrompt(rewrite)), "Done.");
     } finally {
       console.log = originalLog;
     }
-    assert.deepEqual(calls.map(({ body }) => Object.hasOwn(body, "thinking")), [false, false]);
+    assert.deepEqual(calls.map(({ body }) => Object.hasOwn(body, "thinking")), [true, false]);
     assert.deepEqual(logs.map((line) => JSON.parse(line).call), ["cover_letter", "resume_rewrite"]);
   });
 
