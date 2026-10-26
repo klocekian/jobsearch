@@ -2,7 +2,7 @@ import { z } from "zod";
 import { streamText, type StreamTextOptions } from "@/lib/ai";
 import { AI_TELL_CATALOG } from "./ai-tells";
 import { CoverLetterLengthSchema, COVER_LETTER_BUDGETS, type CoverLetterLength } from "./cover-letter-length";
-import { countWords, lintProse, trimToWordBudget, type ProseHit } from "./lint-prose";
+import { countWords, lintProse, type ProseHit } from "./lint-prose";
 import { voiceGuidance, type VoiceProfile } from "./voice-profile";
 
 export const CoverLetterInputSchema = z.object({
@@ -51,7 +51,23 @@ export function coverLetterPrompt(input: CoverLetterInput, voice?: VoiceProfile)
 }
 
 export function needsRepair({ wordCount, budget, hardCount, softCount }: { wordCount: number; budget: number; hardCount: number; softCount: number }): boolean {
-  return wordCount > budget * 1.1 || hardCount > 0 || softCount >= 3;
+  return wordCount > budget || hardCount > 0 || softCount >= 3;
+}
+
+function endsWithSentence(text: string): boolean {
+  return /[.!?]["'’”)]?$/.test(text.trim());
+}
+
+// Only discard complete middle paragraphs. The opening and final paragraph,
+// including its next-step sentence, remain intact. If three paragraphs still
+// exceed the budget, the caller shows the complete letter with a warning.
+function fitWholeParagraphs(text: string, budget: number): string | null {
+  const paragraphs = text.trim().split(/\n\s*\n/).filter(Boolean);
+  while (paragraphs.length > 3 && countWords(paragraphs.join("\n\n")) > budget) {
+    paragraphs.splice(paragraphs.length - 2, 1);
+  }
+  const result = paragraphs.join("\n\n");
+  return countWords(result) <= budget ? result : null;
 }
 
 export interface CoverLetterResult {
@@ -67,10 +83,10 @@ export async function checkCoverLetter(text: string, length: CoverLetterLength, 
   const guidance = voiceGuidance(voice);
   const budget = COVER_LETTER_BUDGETS[length];
   const first = lintProse(text, { strict: true, extraBanned: guidance.extraBanned });
-  const repair = tighten || needsRepair({ wordCount: first.wordCount, budget, hardCount: first.hardCount, softCount: first.softCount });
+  const repair = tighten || !endsWithSentence(text) || needsRepair({ wordCount: first.wordCount, budget, hardCount: first.hardCount, softCount: first.softCount });
   let finalText = text;
   if (repair) {
-    const flagged = first.hits.map((hit) => `"${hit.text}" (${hit.hint})`).join("; ") || "No tell spans; shorten the letter.";
+    const flagged = first.hits.map((hit) => `"${hit.text}" (${hit.hint})`).join("; ") || (endsWithSentence(text) ? "No tell spans; shorten the letter." : "The draft ends before a complete sentence; finish the closing paragraph.");
     finalText = await model({
       system: `Repair this cover letter. Return the full corrected letter body in exactly 3 short paragraphs and at most ${budget} words. Preserve facts and the candidate's meaning. Use only the resume, supplied context materials, and candidate interest note as evidence. The draft is not evidence; remove unsupported claims. Never invent facts. Use plain prose without em or en dashes.${guidance.instructions ? ` Follow this candidate writing voice where it is consistent with these rules: ${guidance.instructions}` : ""}`,
       prompt: `${grounding ? `=== CANDIDATE RESUME ===\n${grounding.resumeText}\n\n=== CANDIDATE CONTEXT MATERIALS ===\n${grounding.context}\n\n=== CANDIDATE INTEREST NOTE ===\n${grounding.interests}\n\n` : ""}Flagged spans and hints: ${flagged}\n\nOriginal draft:\n${text}\n\nReturn the full corrected letter, at most ${budget} words.`,
@@ -78,9 +94,10 @@ export async function checkCoverLetter(text: string, length: CoverLetterLength, 
       strictMaxTokens: true,
     });
   }
+  if (!endsWithSentence(finalText)) throw new Error("The cover letter ended before a complete sentence after one repair. Please generate it again.");
   let trimCouldNotFit = false;
   if (countWords(finalText) > budget) {
-    const trimmed = trimToWordBudget(finalText, budget);
+    const trimmed = fitWholeParagraphs(finalText, budget);
     if (trimmed) finalText = trimmed;
     else trimCouldNotFit = true;
   }

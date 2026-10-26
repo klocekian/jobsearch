@@ -39,9 +39,9 @@ describe("cover letter prompt", () => {
   });
 
   it("repairs only beyond the consumer thresholds", () => {
-    const state = { wordCount: 220, budget: 200, hardCount: 0, softCount: 2 };
+    const state = { wordCount: 200, budget: 200, hardCount: 0, softCount: 2 };
     assert.equal(needsRepair(state), false);
-    assert.equal(needsRepair({ ...state, wordCount: 221 }), true);
+    assert.equal(needsRepair({ ...state, wordCount: 201 }), true);
     assert.equal(needsRepair({ ...state, hardCount: 1 }), true);
     assert.equal(needsRepair({ ...state, softCount: 3 }), true);
   });
@@ -73,13 +73,37 @@ describe("cover letter pipeline", () => {
     assert.equal(calls, 2);
   });
 
-  it("trims a still-over draft at a sentence boundary", async () => {
+  it("repairs a 201-word draft before it can lose its closing sentence", async () => {
+    const draft = `${"word ".repeat(70).trim()}.\n\n${"word ".repeat(70).trim()}.\n\n${"word ".repeat(53).trim()}. I would welcome a conversation about the role.`;
     let calls = 0;
-    const model: CoverLetterModel = async () => { calls++; return longLetter; };
-    const result = await generateCoverLetter({ ...input, length: "short" }, model);
-    assert.equal(calls, 2);
-    assert.ok(result.wordCount <= 150);
-    assert.ok(result.text.endsWith("."));
+    const result = await checkCoverLetter(draft, "standard", async () => { calls++; return sentence; });
+    assert.equal(calls, 1);
+    assert.equal(result.text, sentence);
+    assert.equal(result.repaired, true);
+  });
+
+  it("repairs a draft that stops mid-sentence once", async () => {
+    let calls = 0;
+    const result = await checkCoverLetter("I built the dashboard and can help your team", "standard", async () => { calls++; return sentence; });
+    assert.equal(calls, 1);
+    assert.equal(result.text, sentence);
+    await assert.rejects(() => checkCoverLetter("I built the dashboard and can help", "standard", async () => "I built the dashboard and can"), /complete sentence/);
+  });
+
+  it("keeps the complete ending and reports a repaired three-paragraph letter that is still long", async () => {
+    const long = `${"word ".repeat(70).trim()}.\n\n${"word ".repeat(70).trim()}.\n\n${"word ".repeat(70).trim()}. I welcome a conversation.`;
+    const result = await checkCoverLetter("I can leverage SQL.", "standard", async () => long);
+    assert.equal(result.text, long);
+    assert.equal(result.trimCouldNotFit, true);
+    assert.ok(result.wordCount > result.budget);
+    assert.ok(result.text.endsWith("I welcome a conversation."));
+  });
+
+  it("removes only complete surplus paragraphs when that fits", async () => {
+    const paragraph = `${"word ".repeat(65).trim()}.`;
+    const long = [paragraph, paragraph, paragraph, "I welcome a conversation."].join("\n\n");
+    const result = await checkCoverLetter("I can leverage SQL.", "short", async () => long);
+    assert.equal(result.text, [paragraph, paragraph, "I welcome a conversation."].join("\n\n"));
     assert.equal(result.trimCouldNotFit, false);
   });
 
