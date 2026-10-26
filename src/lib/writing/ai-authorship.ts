@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { generateStructured } from "@/lib/ai";
-import { AI_TELL_OPENERS, AI_TELL_WORDS } from "./ai-tells";
+import { AI_TELL_CATALOG } from "./ai-tells";
 
 // AI-authorship detection by the model itself — more reliable than surface
 // heuristics. Returns a calibrated confidence plus the specific LLM stylistic
@@ -12,7 +12,7 @@ const PatternSchema = z.object({
   /** 0-100: how strongly this tell is present. */
   signal: z.number(),
   message: z.string(),
-  /** Verbatim quotes from the resume that show the tell. */
+  /** Verbatim quotes from the assessed document that show the tell. */
   examples: z.array(z.string()),
 });
 
@@ -22,17 +22,22 @@ const ResultSchema = z.object({
   patterns: z.array(PatternSchema),
 });
 
-const SYSTEM = [
-  "You are an expert at detecting AI-generated or AI-heavily-edited prose. Judge how much a resume reads as written by a large language model.",
-  "Look for genuine LLM stylistic signatures, and quote verbatim evidence for each you find:",
-  "- Antithesis / negative parallelism: \"it's not X, it's Y\", \"not just X, but Y\", \"not only... but also\".",
-  "- Em-dashes (—) used as prose punctuation mid-sentence (NOT dashes in dated headers like 'Director — Company' or date ranges like '2018 – 2023').",
-  `- AI buzzwords/filler: ${AI_TELL_WORDS.join(", ")}; stock openers like ${AI_TELL_OPENERS.slice(0, 2).map((o) => `"${o}"`).join(", ")}.`,
-  "- Rule-of-three triads used for rhythm; uniformly smooth sentence rhythm; vague, generic phrasing that lacks concrete, specific detail.",
-  "CALIBRATION — this matters: a normal, well-written human resume is NOT AI. Do NOT treat round numbers, strong action verbs (led, drove, built), quantified metrics, or parallel bullet structure as AI signals — those are standard, good resume writing. Only flag true LLM stylistic tells. If there is little real evidence, return a low confidence and few or no patterns.",
-  "For each tell actually present, return one pattern: label (short), signal 0-100 (strength), message (one-sentence explanation), examples (verbatim quotes from the resume, up to 5; never invent text).",
-  "Return an overall confidence 0-100 reflecting how AI-authored the writing reads.",
-].join("\n");
+export function authorshipSystemPrompt(documentType: "resume" | "cover-letter" = "resume"): string {
+  const examples = [...new Set(AI_TELL_CATALOG.flatMap((entry) => entry.matcher instanceof RegExp
+    ? entry.promptExample ? [entry.promptExample] : []
+    : entry.matcher))];
+  const document = documentType === "resume" ? "resume" : "cover letter";
+  return [
+    `You are an expert at detecting AI-generated or AI-heavily-edited prose. Judge how much this ${document} reads as written by a large language model.`,
+    "Use these shared tell-catalog examples as signals, not as a checklist of automatic guilt:",
+    examples.map((example) => `- ${example}`).join("\n"),
+    "Treat repeated soft patterns such as contrast phrases, sweeping ranges, triads and rhetorical questions as evidence only in context. One ordinary use is weak evidence.",
+    ...(documentType === "resume" ? ["Dashes in dated resume headers such as 'Director — Company' or '2018 – 2023' are not prose tells."] : []),
+    `A normal, well-written human ${document} is NOT AI. Do not treat round numbers, strong action verbs, quantified metrics, or parallel bullet structure as AI signals. Only flag actual stylistic evidence. If there is little evidence, return a low confidence and few or no patterns.`,
+    `For each tell actually present, return one pattern: label, signal 0-100, one-sentence message, and up to five verbatim quotes from the ${document}. Never invent quotes.`,
+    "Return an overall confidence 0-100 reflecting how AI-authored the writing reads.",
+  ].join("\n");
+}
 
 export interface AuthorshipAssessment {
   confidence: number;
@@ -42,10 +47,10 @@ export interface AuthorshipAssessment {
 
 const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
 
-export async function assessAIAuthorship(userId: number, resumeText: string): Promise<AuthorshipAssessment> {
+export async function assessAIAuthorship(userId: number, text: string, documentType: "resume" | "cover-letter" = "resume"): Promise<AuthorshipAssessment> {
   const { data } = await generateStructured(userId, {
-    system: SYSTEM,
-    prompt: `=== RESUME ===\n${resumeText}\n\nAssess AI authorship now.`,
+    system: authorshipSystemPrompt(documentType),
+    prompt: `=== ${documentType === "resume" ? "RESUME" : "COVER LETTER"} ===\n${text}\n\nAssess AI authorship now.`,
     schema: ResultSchema,
     schemaName: "AIDetectionResult",
     maxTokens: 4000,

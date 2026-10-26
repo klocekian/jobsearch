@@ -12,12 +12,15 @@ import { DocumentField } from "./DocumentField";
 import { combinedContextText, type ContextMaterial } from "@/lib/context";
 import { apiSend, errorMessage } from "@/lib/api-client";
 import { lintProse } from "@/lib/writing/lint-prose";
+import { detectAiAuthorship } from "@/lib/analysis/ai-detection";
+import { useAiDetection } from "@/hooks/useAiDetection";
 import type { CoverLetterResult } from "@/lib/writing/cover-letter";
 import { COVER_LETTER_BUDGETS, type CoverLetterLength } from "@/lib/writing/cover-letter-length";
 import { Button } from "@astryxdesign/core/Button";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Banner } from "@astryxdesign/core/Banner";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Card } from "@astryxdesign/core/Card";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
@@ -62,6 +65,16 @@ export function CoverLetterView({
   const [length, setLength] = useState<CoverLetterLength>("standard");
   const [trimCouldNotFit, setTrimCouldNotFit] = useState(false);
   const prose = useMemo(() => lintProse(letter, { strict: true }), [letter]);
+  const [assessText, setAssessText] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setAssessText(letter), 700);
+    return () => clearTimeout(timer);
+  }, [letter]);
+  const quickAi = useMemo(() => detectAiAuthorship(assessText, "cover-letter"), [assessText]);
+  const ai = useAiDetection(assessText.trim()
+    ? { text: assessText, heuristic: quickAi, documentType: "cover-letter" }
+    : null);
+  const aiUpdating = letter !== assessText || ai.pending;
   useEffect(() => {
     const stored = loadResumePdfTemplate();
     queueMicrotask(() => setPdfTemplate(stored));
@@ -223,6 +236,12 @@ export function CoverLetterView({
             <div className="p-3">
               <DocumentField label="Cover letter body" value={letter} editing draft={letter} onDraftChange={(text) => { setLetter(text); setTrimCouldNotFit(false); }} autoFocus={false} />
               <div className="mt-2 text-sm text-muted-foreground">
+                <div role="status" aria-label={`Cover letter AI signal: ${ai.data?.band ?? "checking"}${aiUpdating ? ", updating" : ""}`} className="mb-2">
+                  <Badge
+                    variant={!ai.data ? "neutral" : ai.data.band === "high" ? "error" : ai.data.band === "moderate" ? "warning" : "success"}
+                    label={`AI signal: ${ai.data ? `${ai.data.band} (${ai.data.confidence}%)` : "checking…"}${aiUpdating ? " · updating…" : ai.source === "assessed" ? " · AI assessed" : " · quick check"}`}
+                  />
+                </div>
                 {prose.wordCount} words · {prose.hits.length} tells
                 {prose.hits.length > 0 && (
                   <details className="mt-1">

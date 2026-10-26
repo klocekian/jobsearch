@@ -38,6 +38,17 @@ describe("server AI keys", () => {
     assert.equal(res.data.code, "no_provider");
   });
 
+  it("accepts cover letter text on the assessment route without changing resume requests", async () => {
+    const cover = await app.req("POST", "/api/ai-detection", { as: OWNER, body: { coverLetterText: "I built billing tools for Acme." } });
+    assert.equal(cover.status, 503);
+    assert.equal(cover.data.code, "unavailable");
+    const resume = await app.req("POST", "/api/ai-detection", { as: OWNER, body: { resumeText: "I built billing tools for Acme." } });
+    assert.equal(resume.status, 503);
+    assert.equal(resume.data.code, "unavailable");
+    const invalid = await app.req("POST", "/api/ai-detection", { as: OWNER, body: { coverLetterText: "" } });
+    assert.equal(invalid.status, 400);
+  });
+
   it("the nav status reflects who can use AI", async () => {
     const owner = (await app.req("GET", "/api/auth/me", { as: OWNER })).data.user.aiStatus;
     assert.deepEqual([owner.connected, owner.source, owner.providerName], [true, "server", "Claude"]);

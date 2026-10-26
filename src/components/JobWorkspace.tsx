@@ -51,7 +51,7 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
   const fitness = useFitness({ jobId, job, setJob, updateJob, refetchJob: fetchJob });
   const match = useMatchAnalysis({ jobId, job, setJob, resumeText, savedResumes });
   const { analyzed } = match;
-  const aiDetection = useAiDetection(analyzed);
+  const aiDetection = useAiDetection(analyzed ? { text: analyzed.resumeText, heuristic: analyzed.report.aiDetection, documentType: "resume" } : null);
   const [withAi, setWithAi] = useWithAi();
   const [analyzing, setAnalyzing] = useState(false);
 

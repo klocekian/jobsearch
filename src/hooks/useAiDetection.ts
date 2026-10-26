@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiSend } from "@/lib/api-client";
 import { loadAiDetection, saveAiDetection } from "@/lib/storage";
-import type { AiDetection, MatchReport } from "@/lib/analysis/types";
+import type { AiDetection } from "@/lib/analysis/types";
 import type { AiDetectionState } from "@/components/MatchReportView";
 
 export function pickAiDetection({ assessed, cached, previousAssessed, heuristic, pending }: {
@@ -18,52 +18,53 @@ export function pickAiDetection({ assessed, cached, previousAssessed, heuristic,
 }
 
 /** AI assessment for the current text, with the last assessment held during updates. */
-export function useAiDetection(analyzed: { report: MatchReport; resumeText: string } | null): AiDetectionState {
-  const [lastAssessed, setLastAssessed] = useState<{ text: string; data: AiDetection } | null>(null);
-  const [request, setRequest] = useState<{ text: string; status: "pending" | "done" | "failed" } | null>(null);
-  const text = analyzed?.resumeText;
-  const cached = text !== undefined && typeof window !== "undefined" ? loadAiDetection(text) : null;
+export function useAiDetection(input: { text: string; heuristic: AiDetection; documentType: "resume" | "cover-letter" } | null): AiDetectionState {
+  const [lastAssessed, setLastAssessed] = useState<{ key: string; data: AiDetection } | null>(null);
+  const [request, setRequest] = useState<{ key: string; status: "pending" | "done" | "failed" } | null>(null);
+  const text = input?.text;
+  const key = input ? `${input.documentType}:${input.text}` : undefined;
+  const cached = input?.documentType === "resume" && text !== undefined && typeof window !== "undefined" ? loadAiDetection(text) : null;
 
   useEffect(() => {
-    if (text === undefined) return;
+    if (text === undefined || key === undefined) return;
     let active = true;
-    const stored = loadAiDetection(text);
+    const stored = input?.documentType === "resume" ? loadAiDetection(text) : null;
     if (stored) {
       queueMicrotask(() => {
-        if (active) setLastAssessed({ text, data: stored });
+        if (active) setLastAssessed({ key, data: stored });
       });
       return () => { active = false; };
     }
 
     queueMicrotask(() => {
-      if (active) setRequest({ text, status: "pending" });
+      if (active) setRequest({ key, status: "pending" });
     });
-    apiSend<{ confidence?: number; band?: string; patterns?: unknown }>("/api/ai-detection", "POST", { resumeText: text })
+    apiSend<{ confidence?: number; band?: string; patterns?: unknown }>("/api/ai-detection", "POST", input?.documentType === "resume" ? { resumeText: text } : { coverLetterText: text })
       .then((d) => {
         if (!active) return;
         if (d && typeof d.confidence === "number" && Array.isArray(d.patterns)) {
           const det = d as unknown as AiDetection;
-          saveAiDetection(text, det);
-          setLastAssessed({ text, data: det });
-          setRequest({ text, status: "done" });
+          if (input?.documentType === "resume") saveAiDetection(text, det);
+          setLastAssessed({ key, data: det });
+          setRequest({ key, status: "done" });
         } else {
-          setRequest({ text, status: "failed" });
+          setRequest({ key, status: "failed" });
         }
       })
       .catch(() => {
-        if (active) setRequest({ text, status: "failed" });
+        if (active) setRequest({ key, status: "failed" });
       });
     return () => {
       active = false;
     };
-  }, [text]);
+  }, [key, text, input?.documentType]);
 
-  if (!analyzed) return { status: "loading", data: null, pending: false };
+  if (!input) return { status: "loading", data: null, pending: false };
   return pickAiDetection({
-    assessed: lastAssessed?.text === text ? lastAssessed?.data ?? null : null,
+    assessed: lastAssessed?.key === key ? lastAssessed?.data ?? null : null,
     cached,
-    previousAssessed: lastAssessed?.text !== text ? lastAssessed?.data ?? null : null,
-    heuristic: analyzed.report.aiDetection,
-    pending: !cached && (request?.text !== text || request?.status === "pending"),
+    previousAssessed: lastAssessed?.key !== key ? lastAssessed?.data ?? null : null,
+    heuristic: input.heuristic,
+    pending: !cached && (request?.key !== key || request?.status === "pending"),
   });
 }

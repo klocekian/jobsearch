@@ -93,6 +93,40 @@ describe("jobs list", () => {
 });
 
 describe("a job", () => {
+  it("shows an assessed AI signal for a saved cover letter", async () => {
+    await ui.step("cover letter AI signal", async () => {
+      const { page } = ui;
+      const letter = "I built billing tools for Acme and worked with the support team.";
+      await page.goto(`${app.base}/jobs`, { waitUntil: "networkidle" });
+      await page.evaluate(({ id, text }) => {
+        localStorage.setItem(`jobsearch.coverletter.v3.${id}`, JSON.stringify({
+          letter: text, interests: "", date: "October 26, 2026",
+          contact: { name: "Jane Doe", address: "", email: "", phone: "", website: "" },
+        }));
+      }, { id: jobId, text: letter });
+      let coverRequests = 0;
+      await page.route("**/api/ai-detection", async (route) => {
+        const body = route.request().postDataJSON();
+        if (body.coverLetterText) {
+          assert.equal(body.coverLetterText, letter);
+          coverRequests++;
+          await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+            confidence: 78, band: "high", patterns: [],
+          }) });
+        } else await route.continue();
+      });
+      try {
+        await page.goto(`${app.base}/jobs/${jobId}`, { waitUntil: "networkidle" });
+        await page.getByRole("button", { name: /^Resume(?: \(|$)/ }).click();
+        await page.getByRole("radio", { name: "Cover letter" }).click();
+        await page.getByRole("status", { name: "Cover letter AI signal: high" }).waitFor();
+        assert.equal(coverRequests, 1);
+        assert.match(await page.getByRole("status", { name: "Cover letter AI signal: high" }).innerText(), /AI assessed/);
+      } finally {
+        await page.unroute("**/api/ai-detection");
+      }
+    });
+  });
   it("changing the status saves it", async () => {
     await ui.step("status", async () => {
       const { page } = ui;
