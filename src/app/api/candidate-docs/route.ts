@@ -7,7 +7,7 @@ import {
   upsertCandidateDoc,
 } from "@/lib/db/candidate-docs";
 import { getDefaultResume } from "@/lib/db/resumes";
-import { MAX_VOICE_PROFILE_CHARS } from "@/lib/writing/voice-profile";
+import { MAX_SIGN_OFF_CHARS, MAX_VOICE_PROFILE_CHARS } from "@/lib/writing/voice-profile";
 import { getVoiceProfile, saveVoiceProfile } from "@/lib/writing/voice-profile-store";
 
 export const runtime = "nodejs";
@@ -21,6 +21,7 @@ const UpdateSchema = z.object({
   gaps: z.string().max(MAX_DOC_CHARS).optional(),
   voiceText: z.string().max(MAX_VOICE_PROFILE_CHARS).optional(),
   voiceEnabled: z.boolean().optional(),
+  signOff: z.string().max(MAX_SIGN_OFF_CHARS).optional(),
 });
 
 export const GET = withUser(async (_request, userId) => {
@@ -38,6 +39,7 @@ export const GET = withUser(async (_request, userId) => {
     gaps: profiles.gaps,
     voiceText: voice.text,
     voiceEnabled: voice.enabled,
+    signOff: voice.signOff ?? "",
     voice_updated_at: updatedAt("voice"),
     profile_updated_at: updatedAt("profile"),
     gaps_updated_at: updatedAt("gaps"),
@@ -54,16 +56,17 @@ export const PUT = withUser(async (request, userId) => {
   try {
     const body: unknown = await request.json();
     const data = UpdateSchema.parse(body);
-    if (data.profile === undefined && data.gaps === undefined && data.voiceText === undefined && data.voiceEnabled === undefined) {
+    if (data.profile === undefined && data.gaps === undefined && data.voiceText === undefined && data.voiceEnabled === undefined && data.signOff === undefined) {
       return NextResponse.json({ error: "Nothing to save." }, { status: 400 });
     }
     if (data.profile !== undefined) await upsertCandidateDoc(userId, "profile", data.profile);
     if (data.gaps !== undefined) await upsertCandidateDoc(userId, "gaps", data.gaps);
-    if (data.voiceText !== undefined || data.voiceEnabled !== undefined) {
+    if (data.voiceText !== undefined || data.voiceEnabled !== undefined || data.signOff !== undefined) {
       const current = await getVoiceProfile(userId);
       await saveVoiceProfile(userId, {
         text: data.voiceText ?? current.text,
         enabled: data.voiceEnabled ?? (data.voiceText !== undefined ? !!data.voiceText.trim() : current.enabled),
+        signOff: data.signOff ?? current.signOff,
       });
     }
 
@@ -75,6 +78,7 @@ export const PUT = withUser(async (request, userId) => {
       gaps: profiles.gaps,
       voiceText: voice.text,
       voiceEnabled: voice.enabled,
+      signOff: voice.signOff ?? "",
       voice_updated_at: docs.find((d) => d.kind === "voice")?.updated_at ?? null,
       profile_updated_at: docs.find((d) => d.kind === "profile")?.updated_at ?? null,
       gaps_updated_at: docs.find((d) => d.kind === "gaps")?.updated_at ?? null,

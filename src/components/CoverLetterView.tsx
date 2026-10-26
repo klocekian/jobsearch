@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { extractContact, type Contact } from "@/lib/contact";
-import { downloadCoverLetterPdf } from "@/lib/pdf/cover-letter";
+import { coverLetterWithSignOff, downloadCoverLetterPdf } from "@/lib/pdf/cover-letter";
 import { documentFileBase } from "@/lib/pdf/shared";
 import { downloadText } from "@/lib/download";
 import { loadCoverLetter, loadResumePdfTemplate, saveCoverLetter, saveResumePdfTemplate, type ResumePdfTemplate } from "@/lib/storage";
@@ -66,10 +66,15 @@ export function CoverLetterView({
   const [length, setLength] = useState<CoverLetterLength>("standard");
   const [trimCouldNotFit, setTrimCouldNotFit] = useState(false);
   const [extraBanned, setExtraBanned] = useState<string[]>([]);
+  const [signOff, setSignOff] = useState("");
   useEffect(() => {
     let active = true;
-    apiGet<{ voiceText: string; voiceEnabled: boolean }>("/api/candidate-docs")
-      .then((profile) => { if (active) setExtraBanned(voiceGuidance({ text: profile.voiceText, enabled: profile.voiceEnabled }).extraBanned); })
+    apiGet<{ voiceText: string; voiceEnabled: boolean; signOff: string }>("/api/candidate-docs")
+      .then((profile) => {
+        if (!active) return;
+        setExtraBanned(voiceGuidance({ text: profile.voiceText, enabled: profile.voiceEnabled }).extraBanned);
+        setSignOff(profile.signOff ?? "");
+      })
       .catch(() => {});
     return () => { active = false; };
   }, []);
@@ -142,19 +147,19 @@ export function CoverLetterView({
   };
 
   const copy = async () => {
-    await navigator.clipboard.writeText(letter);
+    await navigator.clipboard.writeText(coverLetterWithSignOff(letter, signOff));
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
 
   const downloadPdf = () =>
-    downloadCoverLetterPdf({ contact, body: letter, date, company }, pdfTemplate);
+    downloadCoverLetterPdf({ contact, body: letter, signOff, date, company }, pdfTemplate);
 
   const downloadMarkdown = () => {
     const header = [contact.name, [contact.address, contact.phone, contact.email, contact.website].filter(Boolean).join(" · "), date]
       .filter(Boolean)
       .join("\n\n");
-    downloadText(`${documentFileBase("Cover Letter", contact.name, company)}.md`, `${header}\n\n${letter.trim()}\n`);
+    downloadText(`${documentFileBase("Cover Letter", contact.name, company)}.md`, `${header}\n\n${coverLetterWithSignOff(letter.trim(), signOff)}\n`);
   };
 
   return (
@@ -244,6 +249,7 @@ export function CoverLetterView({
             </div>
             <div className="p-3">
               <DocumentField label="Cover letter body" value={letter} editing draft={letter} onDraftChange={(text) => { setLetter(text); setTrimCouldNotFit(false); }} autoFocus={false} />
+              {signOff.trim() && <div aria-label="Sign-off" className="mt-4 whitespace-pre-wrap px-3 text-sm">{signOff.trim()}</div>}
               <div className="mt-2 text-sm text-muted-foreground">
                 <div role="status" aria-label={`Cover letter AI signal: ${ai.data?.band ?? "checking"}${aiUpdating ? ", updating" : ""}`} className="mb-2">
                   <Badge
@@ -260,7 +266,7 @@ export function CoverLetterView({
                     </ul>
                   </details>
                 )}
-                {trimCouldNotFit && <p>No complete sentence fit the selected budget; the repaired text was kept.</p>}
+                {trimCouldNotFit && <p>The full letter exceeds the selected budget; its closing paragraph was kept.</p>}
               </div>
             </div>
           </Card>

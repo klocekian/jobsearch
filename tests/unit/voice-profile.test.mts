@@ -28,8 +28,9 @@ const rewriteInput: RewriteInput = {
 
 describe("voice profile", () => {
   it("defaults off when absent, retains disabled text, and recognizes only explicit never-list bullets", () => {
-    assert.deepEqual(decodeVoiceProfile(), { text: "", enabled: false });
-    assert.deepEqual(decodeVoiceProfile(JSON.stringify({ ...voice, enabled: false })), { ...voice, enabled: false });
+    assert.deepEqual(decodeVoiceProfile(), { text: "", enabled: false, signOff: "" });
+    assert.deepEqual(decodeVoiceProfile(JSON.stringify({ ...voice, enabled: false })), { ...voice, enabled: false, signOff: "" });
+    assert.equal(decodeVoiceProfile(JSON.stringify({ ...voice, signOff: "Kind regards,\n\nAvery Lee" })).signOff, "Kind regards,\n\nAvery Lee");
     assert.deepEqual(voiceNeverList(voice.text), ["sparkly widgets"]);
     assert.deepEqual(voiceGuidance({ ...voice, enabled: false }), { instructions: "", extraBanned: [] });
   });

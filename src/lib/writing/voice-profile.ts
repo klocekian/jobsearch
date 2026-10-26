@@ -1,24 +1,27 @@
 export const MAX_VOICE_PROFILE_CHARS = 6_000;
+export const MAX_SIGN_OFF_CHARS = 1_000;
 
 export interface VoiceProfile {
   text: string;
   enabled: boolean;
+  signOff?: string;
 }
 
 // The voice document is app-only. Its content holds both the editable text and
 // the switch state so disabling guidance never deletes the user's writing.
 export function decodeVoiceProfile(content?: string): VoiceProfile {
-  if (!content) return { text: "", enabled: false };
+  if (!content) return { text: "", enabled: false, signOff: "" };
   try {
     const value: unknown = JSON.parse(content);
     if (value && typeof value === "object" && "text" in value && typeof value.text === "string") {
       return {
         text: value.text.slice(0, MAX_VOICE_PROFILE_CHARS),
         enabled: "enabled" in value ? value.enabled !== false : true,
+        signOff: "signOff" in value && typeof value.signOff === "string" ? value.signOff.slice(0, MAX_SIGN_OFF_CHARS) : "",
       };
     }
   } catch { /* An older plain-text voice document remains usable. */ }
-  return { text: content.slice(0, MAX_VOICE_PROFILE_CHARS), enabled: true };
+  return { text: content.slice(0, MAX_VOICE_PROFILE_CHARS), enabled: true, signOff: "" };
 }
 
 /** Bullets under a Never/Avoid heading become literal phrases for lintProse. */

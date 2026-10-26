@@ -97,6 +97,7 @@ describe("a job", () => {
     await ui.step("cover letter AI signal", async () => {
       const { page } = ui;
       const letter = "I built billing tools for Acme and worked with the support team.";
+      await app.req("PUT", "/api/candidate-docs", { body: { signOff: "Regards,\n\nAvery Lee" } });
       await page.goto(`${app.base}/jobs`, { waitUntil: "networkidle" });
       await page.evaluate(({ id, text }) => {
         localStorage.setItem(`jobsearch.coverletter.v3.${id}`, JSON.stringify({
@@ -122,6 +123,7 @@ describe("a job", () => {
         await page.getByRole("status", { name: "Cover letter AI signal: high" }).waitFor();
         assert.equal(coverRequests, 1);
         assert.match(await page.getByRole("status", { name: "Cover letter AI signal: high" }).innerText(), /AI assessed/);
+        assert.equal(await page.getByLabel("Sign-off").innerText(), "Regards,\n\nAvery Lee");
       } finally {
         await page.unroute("**/api/ai-detection");
       }

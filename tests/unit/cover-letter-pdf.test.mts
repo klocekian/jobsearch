@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { buildCoverLetterDoc, type CoverPdfInput } from "@/lib/pdf/cover-letter";
+import { buildCoverLetterDoc, coverLetterWithSignOff, type CoverPdfInput } from "@/lib/pdf/cover-letter";
 import { extractPdfTextFromBuffer } from "@/lib/pdf";
 import { checkParseFidelity } from "@/lib/analysis/parse-fidelity";
 
@@ -41,6 +41,18 @@ describe("cover-letter PDF templates", () => {
       assert.ok(extracted.rawText.includes(expected), `missing ${expected}: ${extracted.rawText}`);
     }
     assert.equal(extracted.pages, 1);
+  });
+
+  it("appends a separate sign-off in copy text and both PDFs", async () => {
+    const signOff = "Regards,\n\nAvery Lee";
+    assert.equal(coverLetterWithSignOff(letter.body, signOff), `${letter.body}\n\n${signOff}`);
+    assert.equal(coverLetterWithSignOff(letter.body), letter.body);
+    for (const template of ["classic", "lucid"] as const) {
+      const doc = await buildCoverLetterDoc({ ...letter, signOff }, { template });
+      const extracted = await extractPdfTextFromBuffer(doc.output("arraybuffer"));
+      assert.match(extracted.rawText, /Regards, Avery Lee/);
+      assert.ok(extracted.rawText.indexOf("Regards,") > extracted.rawText.indexOf("I would welcome"));
+    }
   });
 
   it("sets document properties for both templates", async () => {

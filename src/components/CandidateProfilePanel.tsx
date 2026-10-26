@@ -12,7 +12,7 @@ import { downloadMarkdownPdf } from "@/lib/pdf/markdown";
 import { DownloadMenu } from "./DownloadMenu";
 import { DocumentField } from "./DocumentField";
 import { useDraft, type Draft } from "./job-workspace/useDraft";
-import { MAX_VOICE_PROFILE_CHARS } from "@/lib/writing/voice-profile";
+import { MAX_SIGN_OFF_CHARS, MAX_VOICE_PROFILE_CHARS } from "@/lib/writing/voice-profile";
 
 /**
  * Editor for the two documents the fitness check runs against.
@@ -83,6 +83,7 @@ interface DocsResponse {
   gaps: string;
   voiceText: string;
   voiceEnabled: boolean;
+  signOff: string;
   voice_updated_at: string | null;
   profile_updated_at: string | null;
   gaps_updated_at: string | null;
@@ -121,6 +122,7 @@ export function CandidateProfilePanel({ embedded = false }: CandidateProfilePane
   const profileDraft = useDraft("");
   const gapsDraft = useDraft("");
   const voiceDraft = useDraft("");
+  const signOffDraft = useDraft("");
 
   useEffect(() => {
     let active = true;
@@ -167,6 +169,20 @@ export function CandidateProfilePanel({ embedded = false }: CandidateProfilePane
       });
       setDocs((prev) => prev ? { ...prev, voiceText: d.voiceText, voiceEnabled: d.voiceEnabled, voice_updated_at: d.voice_updated_at } : prev);
       voiceDraft.close();
+    } catch (err) {
+      setMessage({ kind: "error", text: errorMessage(err, "Save failed.") });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveSignOff = async () => {
+    setSaving(true);
+    setMessage(null);
+    try {
+      const d = await apiSend<DocsResponse>("/api/candidate-docs", "PUT", { signOff: signOffDraft.value });
+      setDocs((prev) => prev ? { ...prev, signOff: d.signOff, voice_updated_at: d.voice_updated_at } : prev);
+      signOffDraft.close();
     } catch (err) {
       setMessage({ kind: "error", text: errorMessage(err, "Save failed.") });
     } finally {
@@ -293,6 +309,32 @@ export function CandidateProfilePanel({ embedded = false }: CandidateProfilePane
             <Switch label="Use my writing voice for generated text" value={docs.voiceEnabled} onChange={toggleVoice} />
           </div>
         )}
+      </div>
+
+      <div>
+        <div className="mb-1 flex items-center gap-2">
+          <Text weight="semibold">Sign-off</Text>
+          {signOffDraft.isOpen ? (
+            <div className="ml-auto flex shrink-0 gap-2">
+              <Button label="Cancel" variant="secondary" size="sm" onClick={signOffDraft.close} isDisabled={saving} />
+              <Button label={saving ? "Saving…" : "Save"} variant="primary" size="sm" onClick={saveSignOff} isDisabled={saving || signOffDraft.value.length > MAX_SIGN_OFF_CHARS} />
+            </div>
+          ) : (
+            <Button label="Edit" variant="secondary" size="sm" onClick={() => signOffDraft.open(docs?.signOff ?? "")} />
+          )}
+        </div>
+        <Text type="supporting" color="secondary" display="block" className="mb-2">
+          Optional closing for cover letters. Use separate lines for the closing and name; blank lines are kept. It stays outside the generated body and word count.
+        </Text>
+        <DocumentField
+          label="Sign-off"
+          value={docs?.signOff ?? ""}
+          editing={signOffDraft.isOpen}
+          draft={signOffDraft.value}
+          onDraftChange={signOffDraft.set}
+          placeholder={"Regards,\n\nYour Name"}
+        />
+        {signOffDraft.isOpen && <Text type="supporting" color="secondary">{signOffDraft.value.length.toLocaleString()} / {MAX_SIGN_OFF_CHARS.toLocaleString()} characters</Text>}
       </div>
 
       <ProfileDoc
