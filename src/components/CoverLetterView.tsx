@@ -10,8 +10,9 @@ import { ContextMaterialsPanel } from "./ContextMaterialsPanel";
 import { DownloadMenu } from "./DownloadMenu";
 import { DocumentField } from "./DocumentField";
 import { combinedContextText, type ContextMaterial } from "@/lib/context";
-import { apiSend, errorMessage } from "@/lib/api-client";
+import { apiGet, apiSend, errorMessage } from "@/lib/api-client";
 import { lintProse } from "@/lib/writing/lint-prose";
+import { voiceGuidance } from "@/lib/writing/voice-profile";
 import { detectAiAuthorship } from "@/lib/analysis/ai-detection";
 import { useAiDetection } from "@/hooks/useAiDetection";
 import type { CoverLetterResult } from "@/lib/writing/cover-letter";
@@ -64,7 +65,15 @@ export function CoverLetterView({
   const [pdfTemplate, setPdfTemplate] = useState<ResumePdfTemplate>("classic");
   const [length, setLength] = useState<CoverLetterLength>("standard");
   const [trimCouldNotFit, setTrimCouldNotFit] = useState(false);
-  const prose = useMemo(() => lintProse(letter, { strict: true }), [letter]);
+  const [extraBanned, setExtraBanned] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
+    apiGet<{ voiceText: string; voiceEnabled: boolean }>("/api/candidate-docs")
+      .then((profile) => { if (active) setExtraBanned(voiceGuidance({ text: profile.voiceText, enabled: profile.voiceEnabled }).extraBanned); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+  const prose = useMemo(() => lintProse(letter, { strict: true, extraBanned }), [letter, extraBanned]);
   const [assessText, setAssessText] = useState("");
   useEffect(() => {
     const timer = setTimeout(() => setAssessText(letter), 700);

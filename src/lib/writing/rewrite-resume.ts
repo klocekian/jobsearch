@@ -2,6 +2,7 @@ import { z } from "zod";
 import { streamText, type StreamTextOptions } from "@/lib/ai";
 import { AI_TELL_CATALOG } from "./ai-tells";
 import { lintProse } from "./lint-prose";
+import { voiceGuidance, type VoiceProfile } from "./voice-profile";
 
 // Full-resume tailored rewrite, returned as PLAIN TEXT (not structured JSON) so
 // the client can diff it against the original and re-parse it for PDF export.
@@ -94,18 +95,20 @@ function safeRepair(draft: string, candidate: string, flaggedLines: Set<number>)
       : line === after[index]);
 }
 
-export function resumeRewritePrompt(input: RewriteInput): StreamTextOptions {
-  return { system: SYSTEM, prompt: buildPrompt(input), maxTokens: 4096 };
+export function resumeRewritePrompt(input: RewriteInput, voice?: VoiceProfile): StreamTextOptions {
+  const guidance = voiceGuidance(voice);
+  return { system: guidance.instructions ? `${SYSTEM}\nCandidate writing voice (style only; grounding, structure, and catalog hard bans take priority):\n${guidance.instructions}` : SYSTEM, prompt: buildPrompt(input), maxTokens: 4096 };
 }
 
-export async function checkResumeRewrite(draft: string, input: RewriteInput, model: ResumeRewriteModel): Promise<string> {
-  const check = lintProse(draft, { strict: true });
+export async function checkResumeRewrite(draft: string, input: RewriteInput, model: ResumeRewriteModel, voice?: VoiceProfile): Promise<string> {
+  const guidance = voiceGuidance(voice);
+  const check = lintProse(draft, { strict: true, extraBanned: guidance.extraBanned });
   if (check.hardCount === 0 && check.softCount < 3) return draft;
 
   const flaggedLines = new Set(check.hits.map((hit) => draft.slice(0, hit.start).split("\n").length - 1));
   const flagged = check.hits.map((hit) => `"${hit.text}" (${hit.hint})`).join("; ");
   const returned = await model({
-    system: "Repair only the flagged lines of this tailored resume. Return the full resume as plain text, with the same number of lines and every unflagged line byte-for-byte unchanged. Preserve all names, employers, titles, dates, numbers, metrics, skills, and other facts. Use the original resume and context as evidence; the draft is not evidence for new claims. Remove the flagged wording while keeping the meaning. No preamble or code fence.",
+    system: `Repair only the flagged lines of this tailored resume. Return the full resume as plain text, with the same number of lines and every unflagged line byte-for-byte unchanged. Preserve all names, employers, titles, dates, numbers, metrics, skills, and other facts. Use the original resume and context as evidence; the draft is not evidence for new claims. Remove the flagged wording while keeping the meaning. No preamble or code fence.${guidance.instructions ? ` Follow this candidate writing voice where it is consistent with these rules: ${guidance.instructions}` : ""}`,
     prompt: [
       "=== ORIGINAL RESUME ===", input.resumeText,
       "=== CANDIDATE CONTEXT ===", input.context,
@@ -120,14 +123,14 @@ export async function checkResumeRewrite(draft: string, input: RewriteInput, mod
   const candidate = returned.replace(/\n+$/, "") + (draft.match(/\n+$/)?.[0] ?? "");
   // Keep the original draft if the repair changes unflagged prose or factual anchors.
   if (!safeRepair(draft, candidate, flaggedLines)) return draft;
-  const after = lintProse(candidate, { strict: true });
+  const after = lintProse(candidate, { strict: true, extraBanned: guidance.extraBanned });
   if (after.hardCount > check.hardCount || (after.hardCount === check.hardCount && after.softCount >= check.softCount)) return draft;
   return candidate;
 }
 
-export async function generateResumeRewrite(input: RewriteInput, model: ResumeRewriteModel): Promise<string> {
-  const draft = await model(resumeRewritePrompt(input));
-  return checkResumeRewrite(draft, input, model);
+export async function generateResumeRewrite(input: RewriteInput, model: ResumeRewriteModel, voice?: VoiceProfile): Promise<string> {
+  const draft = await model(resumeRewritePrompt(input, voice));
+  return checkResumeRewrite(draft, input, model, voice);
 }
 
 export async function aiResumeRewriteModel(userId: number, options: StreamTextOptions): Promise<string> {

@@ -3,6 +3,7 @@ import { streamText, type StreamTextOptions } from "@/lib/ai";
 import { AI_TELL_CATALOG } from "./ai-tells";
 import { CoverLetterLengthSchema, COVER_LETTER_BUDGETS, type CoverLetterLength } from "./cover-letter-length";
 import { countWords, lintProse, trimToWordBudget, type ProseHit } from "./lint-prose";
+import { voiceGuidance, type VoiceProfile } from "./voice-profile";
 
 export const CoverLetterInputSchema = z.object({
   resumeText: z.string().min(1).max(40_000),
@@ -23,7 +24,8 @@ const hardBans = AI_TELL_CATALOG.filter((entry) => entry.severity === "hard")
   .map((entry) => entry.kind === "structure" ? entry.promptExample : (entry.matcher as readonly string[]).join(", "))
   .join("; ");
 
-export function coverLetterPrompt(input: CoverLetterInput): StreamTextOptions {
+export function coverLetterPrompt(input: CoverLetterInput, voice?: VoiceProfile): StreamTextOptions {
+  const guidance = voiceGuidance(voice);
   const budget = COVER_LETTER_BUDGETS[input.length];
   const system = [
     "Write a cover letter for this specific job in the candidate's first-person voice.",
@@ -35,7 +37,8 @@ export function coverLetterPrompt(input: CoverLetterInput): StreamTextOptions {
     "Use plain active first-person verbs. Prefer specifics over generalities. Mix long and short sentences; contractions are fine. No rhetorical questions or reflexive triads.",
     "Never use em or en dashes as prose punctuation. Use commas, periods, colons, or parentheses.",
     `Avoid these catalogued hard tells (literal words, phrases, and sentence frames): ${hardBans}.`,
-  ].join("\n");
+    guidance.instructions ? `Candidate writing voice (style only; the grounding, word budget, and hard bans above take priority):\n${guidance.instructions}` : "",
+  ].filter(Boolean).join("\n");
   const prompt = [
     `Target role: ${input.jobTitle || "(see posting)"}${input.company ? ` at ${input.company}` : ""}`,
     "=== JOB POSTING ===", input.jobText,
@@ -60,15 +63,16 @@ export interface CoverLetterResult {
   trimCouldNotFit: boolean;
 }
 
-export async function checkCoverLetter(text: string, length: CoverLetterLength, model: CoverLetterModel, tighten = false, grounding?: { resumeText: string; context: string; interests: string }): Promise<CoverLetterResult> {
+export async function checkCoverLetter(text: string, length: CoverLetterLength, model: CoverLetterModel, tighten = false, grounding?: { resumeText: string; context: string; interests: string }, voice?: VoiceProfile): Promise<CoverLetterResult> {
+  const guidance = voiceGuidance(voice);
   const budget = COVER_LETTER_BUDGETS[length];
-  const first = lintProse(text, { strict: true });
+  const first = lintProse(text, { strict: true, extraBanned: guidance.extraBanned });
   const repair = tighten || needsRepair({ wordCount: first.wordCount, budget, hardCount: first.hardCount, softCount: first.softCount });
   let finalText = text;
   if (repair) {
     const flagged = first.hits.map((hit) => `"${hit.text}" (${hit.hint})`).join("; ") || "No tell spans; shorten the letter.";
     finalText = await model({
-      system: `Repair this cover letter. Return the full corrected letter body in exactly 3 short paragraphs and at most ${budget} words. Preserve facts and the candidate's meaning. Use only the resume, supplied context materials, and candidate interest note as evidence. The draft is not evidence; remove unsupported claims. Never invent facts. Use plain prose without em or en dashes.`,
+      system: `Repair this cover letter. Return the full corrected letter body in exactly 3 short paragraphs and at most ${budget} words. Preserve facts and the candidate's meaning. Use only the resume, supplied context materials, and candidate interest note as evidence. The draft is not evidence; remove unsupported claims. Never invent facts. Use plain prose without em or en dashes.${guidance.instructions ? ` Follow this candidate writing voice where it is consistent with these rules: ${guidance.instructions}` : ""}`,
       prompt: `${grounding ? `=== CANDIDATE RESUME ===\n${grounding.resumeText}\n\n=== CANDIDATE CONTEXT MATERIALS ===\n${grounding.context}\n\n=== CANDIDATE INTEREST NOTE ===\n${grounding.interests}\n\n` : ""}Flagged spans and hints: ${flagged}\n\nOriginal draft:\n${text}\n\nReturn the full corrected letter, at most ${budget} words.`,
       maxTokens: budget * 2,
       strictMaxTokens: true,
@@ -80,7 +84,7 @@ export async function checkCoverLetter(text: string, length: CoverLetterLength, 
     if (trimmed) finalText = trimmed;
     else trimCouldNotFit = true;
   }
-  const remaining = lintProse(finalText, { strict: true });
+  const remaining = lintProse(finalText, { strict: true, extraBanned: guidance.extraBanned });
   return {
     text: finalText,
     wordCount: remaining.wordCount,
@@ -99,7 +103,7 @@ export async function aiCoverLetterModel(userId: number, options: StreamTextOpti
 
 // The UI uses separate draft and check requests to show progress at the real phase boundary.
 // Full mode keeps the route backward compatible for callers expecting one request.
-export async function generateCoverLetter(input: CoverLetterInput, model: CoverLetterModel): Promise<CoverLetterResult> {
-  const draft = await model(coverLetterPrompt(input));
-  return checkCoverLetter(draft, input.length, model, false, input);
+export async function generateCoverLetter(input: CoverLetterInput, model: CoverLetterModel, voice?: VoiceProfile): Promise<CoverLetterResult> {
+  const draft = await model(coverLetterPrompt(input, voice));
+  return checkCoverLetter(draft, input.length, model, false, input, voice);
 }

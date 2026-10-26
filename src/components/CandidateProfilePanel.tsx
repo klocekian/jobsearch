@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Text } from "@astryxdesign/core/Text";
+import { Switch } from "@astryxdesign/core/Switch";
 import { Heading } from "@astryxdesign/core/Heading";
 import { apiGet, apiSend, errorMessage } from "@/lib/api-client";
 import { downloadText } from "@/lib/download";
@@ -11,6 +12,7 @@ import { downloadMarkdownPdf } from "@/lib/pdf/markdown";
 import { DownloadMenu } from "./DownloadMenu";
 import { DocumentField } from "./DocumentField";
 import { useDraft, type Draft } from "./job-workspace/useDraft";
+import { MAX_VOICE_PROFILE_CHARS } from "@/lib/writing/voice-profile";
 
 /**
  * Editor for the two documents the fitness check runs against.
@@ -79,6 +81,9 @@ Grounding for fitness checks. Listed items prevent false-positive keyword matchi
 interface DocsResponse {
   profile: string;
   gaps: string;
+  voiceText: string;
+  voiceEnabled: boolean;
+  voice_updated_at: string | null;
   profile_updated_at: string | null;
   gaps_updated_at: string | null;
   default_resume: { name: string; updated_at: string } | null;
@@ -115,6 +120,7 @@ export function CandidateProfilePanel({ embedded = false }: CandidateProfilePane
   const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const profileDraft = useDraft("");
   const gapsDraft = useDraft("");
+  const voiceDraft = useDraft("");
 
   useEffect(() => {
     let active = true;
@@ -146,6 +152,36 @@ export function CandidateProfilePanel({ embedded = false }: CandidateProfilePane
       draft.close();
     } catch (err) {
       setMessage({ kind: "error", text: errorMessage(err, "Save failed.") });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveVoice = async () => {
+    setSaving(true);
+    setMessage(null);
+    try {
+      const d = await apiSend<DocsResponse>("/api/candidate-docs", "PUT", {
+        voiceText: voiceDraft.value,
+        voiceEnabled: docs?.voiceText ? docs.voiceEnabled : !!voiceDraft.value.trim(),
+      });
+      setDocs((prev) => prev ? { ...prev, voiceText: d.voiceText, voiceEnabled: d.voiceEnabled, voice_updated_at: d.voice_updated_at } : prev);
+      voiceDraft.close();
+    } catch (err) {
+      setMessage({ kind: "error", text: errorMessage(err, "Save failed.") });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleVoice = async (enabled: boolean) => {
+    setSaving(true);
+    setMessage(null);
+    try {
+      const d = await apiSend<DocsResponse>("/api/candidate-docs", "PUT", { voiceEnabled: enabled });
+      setDocs((prev) => prev ? { ...prev, voiceEnabled: d.voiceEnabled, voice_updated_at: d.voice_updated_at } : prev);
+    } catch (err) {
+      setMessage({ kind: "error", text: errorMessage(err, "Could not change voice guidance.") });
     } finally {
       setSaving(false);
     }
@@ -226,6 +262,38 @@ export function CandidateProfilePanel({ embedded = false }: CandidateProfilePane
         placeholder="Not written yet — paste your profile.md."
         sample={{ name: "sample_profile.md", content: SAMPLE_PROFILE_MD }}
       />
+
+      <div>
+        <div className="mb-1 flex items-center gap-2">
+          <Text weight="semibold">Writing voice</Text>
+          {voiceDraft.isOpen ? (
+            <div className="ml-auto flex shrink-0 gap-2">
+              <Button label="Cancel" variant="secondary" size="sm" onClick={voiceDraft.close} isDisabled={saving} />
+              <Button label={saving ? "Saving…" : "Save"} variant="primary" size="sm" onClick={saveVoice} isDisabled={saving || voiceDraft.value.length > MAX_VOICE_PROFILE_CHARS} />
+            </div>
+          ) : (
+            <Button label="Edit" variant="secondary" size="sm" onClick={() => voiceDraft.open(docs?.voiceText ?? "")} />
+          )}
+        </div>
+        <Text type="supporting" color="secondary" display="block" className="mb-2">
+          Paste style rules, a few writing samples, and a Markdown “## Never” list with one banned phrase per bullet. Used for cover letters and tailored resumes only. Last saved {fmt(docs?.voice_updated_at ?? null)}.
+        </Text>
+        <DocumentField
+          label="Writing voice"
+          value={docs?.voiceText ?? ""}
+          format="markdown"
+          editing={voiceDraft.isOpen}
+          draft={voiceDraft.value}
+          onDraftChange={voiceDraft.set}
+          placeholder="Add your writing rules and examples."
+        />
+        {voiceDraft.isOpen && <Text type="supporting" color="secondary">{voiceDraft.value.length.toLocaleString()} / {MAX_VOICE_PROFILE_CHARS.toLocaleString()} characters</Text>}
+        {!!docs?.voiceText.trim() && (
+          <div className="mt-2">
+            <Switch label="Use my writing voice for generated text" value={docs.voiceEnabled} onChange={toggleVoice} />
+          </div>
+        )}
+      </div>
 
       <ProfileDoc
         title="Negative profile (gaps and standing reframes)"

@@ -109,6 +109,22 @@ describe("another user's records", () => {
     assert.equal((await app.req("GET", "/api/jobs", { as: B })).data.jobs.length, 0);
   });
 
+  it("keeps each user's writing voice private and preserves it when disabled", async () => {
+    const saved = await app.req("PUT", "/api/candidate-docs", { as: A, body: { voiceText: "Use short sentences.\n## Never\n- sparkly widgets" } });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.data.voiceEnabled, true);
+    assert.match(saved.data.voiceText, /sparkly widgets/);
+    const other = await app.req("GET", "/api/candidate-docs", { as: B });
+    assert.equal(other.data.voiceText, "");
+    assert.equal(other.data.voiceEnabled, false);
+    const disabled = await app.req("PUT", "/api/candidate-docs", { as: A, body: { voiceEnabled: false } });
+    assert.equal(disabled.data.voiceEnabled, false);
+    assert.equal(disabled.data.voiceText, saved.data.voiceText);
+    assert.equal((await app.req("GET", "/api/candidate-docs", { as: A })).data.voiceEnabled, false);
+    const tooLong = await app.req("PUT", "/api/candidate-docs", { as: A, body: { voiceText: "x".repeat(6001) } });
+    assert.equal(tooLong.status, 400);
+  });
+
   it("making a resume default leaves other users' defaults alone", async () => {
     await app.req("POST", "/api/resumes", { as: B, body: { name: "B second", content: "x", is_default: true } });
     assert.equal((await app.req("GET", `/api/resumes/${resumeId}`, { as: A })).data.resume.is_default, 1);
