@@ -324,12 +324,14 @@ describe("claude (SDK)", () => {
     const warnings: string[] = [];
     const originalWarn = console.warn;
     console.warn = (value) => { warnings.push(String(value)); };
+    let reachedCap = false;
     try {
-      const { stream } = await ai.streamText(2, { prompt: "x", maxTokens: 1000, strictMaxTokens: true, callLabel: "cover_letter" });
+      const { stream } = await ai.streamText(2, { prompt: "x", maxTokens: 1000, strictMaxTokens: true, callLabel: "cover_letter", onMaxTokens: () => { reachedCap = true; } });
       assert.equal(await new Response(stream).text(), "An unfinished");
     } finally {
       console.warn = originalWarn;
     }
+    assert.equal(reachedCap, true);
     assert.deepEqual(warnings.map((warning) => JSON.parse(warning)), [
       { event: "ai_stream_stop", call: "cover_letter", model: "claude-sonnet-5", stop_reason: "max_tokens", max_tokens: 1000 },
     ]);

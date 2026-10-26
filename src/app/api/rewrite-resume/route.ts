@@ -19,9 +19,11 @@ export const POST = withUser(async (request, userId) => {
       return Response.json({ error: "currentText is required for check mode." }, { status: 400 });
     }
     const model = (options: StreamTextOptions) => aiResumeRewriteModel(userId, options);
+    let checkFallback = false;
     const text = body.data.mode === "check"
-      ? await checkResumeRewrite(body.data.currentText!, body.data, model, voice)
+      ? await checkResumeRewrite(body.data.currentText!, body.data, model, voice, () => { checkFallback = true; })
       : await generateResumeRewrite(body.data, model, voice);
+    if (checkFallback) return new Response(text, { headers: { "Content-Type": "text/plain; charset=utf-8", "X-Rewrite-Check": "draft" } });
     return textStreamResponse(new Response(text).body!);
   } catch (err: unknown) {
     return aiErrorResponse(err, "Failed to rewrite the resume.");

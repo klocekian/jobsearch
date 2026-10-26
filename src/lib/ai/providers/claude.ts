@@ -90,6 +90,7 @@ export const claudeAdapter: ProviderAdapter = {
           logUsage(options.callLabel ?? "stream", options.model, started, final.usage);
           if (final.stop_reason === "max_tokens") {
             console.warn(JSON.stringify({ event: "ai_stream_stop", call: options.callLabel ?? "stream", model: options.model, stop_reason: final.stop_reason, max_tokens: maxTokens }));
+            options.onMaxTokens?.();
           }
           controller.close();
         } catch (err) {

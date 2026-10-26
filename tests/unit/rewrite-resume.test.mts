@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { AI_TELL_CATALOG } from "@/lib/writing/ai-tells";
-import { generateResumeRewrite, type RewriteInput, type ResumeRewriteModel } from "@/lib/writing/rewrite-resume";
+import { checkResumeRewrite, generateResumeRewrite, type RewriteInput, type ResumeRewriteModel } from "@/lib/writing/rewrite-resume";
 
 const input: RewriteInput = {
   mode: "full",
@@ -45,6 +45,29 @@ describe("resume rewrite check and repair", () => {
     };
     assert.equal(await generateResumeRewrite(input, model), repaired);
     assert.equal(calls, 2);
+  });
+
+  it("bounds the repair to about twice the draft estimate and keeps the draft on a cap stop", async () => {
+    const longDraft = `${flagged}\n${"Built SQL dashboards for teams. ".repeat(300)}`;
+    let fallback = false;
+    const result = await checkResumeRewrite(longDraft, input, async (options) => {
+      assert.equal(options.strictMaxTokens, true);
+      assert.equal(options.maxTokens, Math.ceil(longDraft.length / 4) * 2);
+      assert.ok(options.maxTokens! < 16_000);
+      options.onMaxTokens?.();
+      return repaired;
+    }, undefined, () => { fallback = true; });
+    assert.equal(result, longDraft);
+    assert.equal(fallback, true);
+  });
+
+  it("keeps the draft when the repair call fails", async () => {
+    let fallback = false;
+    const result = await checkResumeRewrite(flagged, input, async () => {
+      throw new Error("provider unavailable");
+    }, undefined, () => { fallback = true; });
+    assert.equal(result, flagged);
+    assert.equal(fallback, true);
   });
 
   it("rejects repairs that change unflagged text or a factual anchor", async () => {

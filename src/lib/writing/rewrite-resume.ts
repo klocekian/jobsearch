@@ -100,31 +100,41 @@ export function resumeRewritePrompt(input: RewriteInput, voice?: VoiceProfile): 
   return { system: guidance.instructions ? `${SYSTEM}\nCandidate writing voice (style only; grounding, structure, and catalog hard bans take priority):\n${guidance.instructions}` : SYSTEM, prompt: buildPrompt(input), maxTokens: 4096 };
 }
 
-export async function checkResumeRewrite(draft: string, input: RewriteInput, model: ResumeRewriteModel, voice?: VoiceProfile): Promise<string> {
+export async function checkResumeRewrite(draft: string, input: RewriteInput, model: ResumeRewriteModel, voice?: VoiceProfile, onFallback?: () => void): Promise<string> {
   const guidance = voiceGuidance(voice);
   const check = lintProse(draft, { strict: true, extraBanned: guidance.extraBanned });
   if (check.hardCount === 0 && check.softCount < 3) return draft;
 
   const flaggedLines = new Set(check.hits.map((hit) => draft.slice(0, hit.start).split("\n").length - 1));
   const flagged = check.hits.map((hit) => `"${hit.text}" (${hit.hint})`).join("; ");
-  const returned = await model({
-    system: `Repair only the flagged lines of this tailored resume. Return the full resume as plain text, with the same number of lines and every unflagged line byte-for-byte unchanged. Preserve all names, employers, titles, dates, numbers, metrics, skills, and other facts. Use the original resume and context as evidence; the draft is not evidence for new claims. Remove the flagged wording while keeping the meaning. No preamble or code fence.${guidance.instructions ? ` Follow this candidate writing voice where it is consistent with these rules: ${guidance.instructions}` : ""}`,
-    prompt: [
-      "=== ORIGINAL RESUME ===", input.resumeText,
-      "=== CANDIDATE CONTEXT ===", input.context,
-      "=== FLAGGED SPANS ===", flagged,
-      "=== FLAGGED LINE NUMBERS (1-based) ===", [...flaggedLines].map((index) => index + 1).join(", "),
-      "=== TAILORED DRAFT TO REPAIR ===", draft,
-      "Return the complete repaired resume with the same line count.",
-    ].join("\n"),
-    maxTokens: 4096,
-  });
+  const keepDraft = () => { onFallback?.(); return draft; };
+  let reachedCap = false;
+  let returned: string;
+  try {
+    returned = await model({
+      system: `Repair only the flagged lines of this tailored resume. Return the full resume as plain text, with the same number of lines and every unflagged line byte-for-byte unchanged. Preserve all names, employers, titles, dates, numbers, metrics, skills, and other facts. Use the original resume and context as evidence; the draft is not evidence for new claims. Remove the flagged wording while keeping the meaning. No preamble or code fence.${guidance.instructions ? ` Follow this candidate writing voice where it is consistent with these rules: ${guidance.instructions}` : ""}`,
+      prompt: [
+        "=== ORIGINAL RESUME ===", input.resumeText,
+        "=== CANDIDATE CONTEXT ===", input.context,
+        "=== FLAGGED SPANS ===", flagged,
+        "=== FLAGGED LINE NUMBERS (1-based) ===", [...flaggedLines].map((index) => index + 1).join(", "),
+        "=== TAILORED DRAFT TO REPAIR ===", draft,
+        "Return the complete repaired resume with the same line count.",
+      ].join("\n"),
+      maxTokens: Math.max(512, Math.ceil(draft.length / 4) * 2),
+      strictMaxTokens: true,
+      onMaxTokens: () => { reachedCap = true; },
+    });
+  } catch {
+    return keepDraft();
+  }
+  if (reachedCap) return keepDraft();
   // A model may append a final newline; preserve the draft's exact ending.
   const candidate = returned.replace(/\n+$/, "") + (draft.match(/\n+$/)?.[0] ?? "");
   // Keep the original draft if the repair changes unflagged prose or factual anchors.
-  if (!safeRepair(draft, candidate, flaggedLines)) return draft;
+  if (!safeRepair(draft, candidate, flaggedLines)) return keepDraft();
   const after = lintProse(candidate, { strict: true, extraBanned: guidance.extraBanned });
-  if (after.hardCount > check.hardCount || (after.hardCount === check.hardCount && after.softCount >= check.softCount)) return draft;
+  if (after.hardCount > check.hardCount || (after.hardCount === check.hardCount && after.softCount >= check.softCount)) return keepDraft();
   return candidate;
 }
 

@@ -73,6 +73,8 @@ export interface GenerateTextOptions {
 export interface StreamTextOptions extends GenerateTextOptions {
   /** Honor the caller's output cap even for providers with a larger default floor. */
   strictMaxTokens?: boolean;
+  /** Called when a streamed answer ends at its output cap. */
+  onMaxTokens?: () => void;
 }
 
 export interface GenerateStructuredOptions<T> extends GenerateTextOptions {
