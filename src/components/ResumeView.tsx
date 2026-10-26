@@ -95,6 +95,15 @@ export function ResumeView({
   const [editorKey, setEditorKey] = useState(0);
 
   const [gen, setGen] = useState<Status>({ kind: "idle" });
+  const [genNotice, setGenNotice] = useState("");
+  const [elapsed, setElapsed] = useState(0);
+  const stageStarted = useRef(0);
+  const generation = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (gen.kind !== "loading") return;
+    const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - stageStarted.current) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [gen.kind, gen.message]);
   const [exporting, setExporting] = useState<Status>({ kind: "idle" });
   const [pdfChecks, setPdfChecks] = useState<CheckItem[] | null>(null);
   const [pdfChecking, setPdfChecking] = useState(false);
@@ -165,6 +174,10 @@ export function ResumeView({
   };
 
   const cancelEdit = () => {
+    generation.current?.abort();
+    generation.current = null;
+    setGen({ kind: "idle" });
+    setGenNotice("");
     const s = snapshot.current;
     if (s) {
       rewriteRef.current = s.rewrite;
@@ -177,8 +190,14 @@ export function ResumeView({
 
   const generate = async () => {
     if (!editing) startEdit();
-    setGen({ kind: "loading" });
+    const controller = new AbortController();
+    generation.current = controller;
+    stageStarted.current = Date.now();
+    setElapsed(0);
+    setGenNotice("");
+    setGen({ kind: "loading", message: "Drafting" });
     setRewrite("");
+    let draft = "";
     try {
       const requestBody = {
         resumeText: resultRef.current || original,
@@ -195,24 +214,47 @@ export function ResumeView({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...requestBody, mode: "draft" }),
+        signal: controller.signal,
       });
-      const draft = await readTextStream(draftResponse, setRewrite);
-      setGen({ kind: "loading", message: "Checking…" });
+      draft = await readTextStream(draftResponse, (text) => {
+        if (generation.current === controller) setRewrite(text);
+      });
+      if (generation.current !== controller) return;
+      stageStarted.current = Date.now();
+      setElapsed(0);
+      setGen({ kind: "loading", message: "Checking wording" });
       const checkedResponse = await apiFetch("/api/rewrite-resume", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...requestBody, mode: "check", currentText: draft }),
+        signal: controller.signal,
       });
-      const accumulated = await checkedResponse.text();
-      setRewrite(accumulated);
-
-      rewriteRef.current = accumulated;
+      const checked = await checkedResponse.text();
+      if (generation.current !== controller) return;
+      const fallback = checkedResponse.headers.get("X-Rewrite-Check") === "draft";
+      const finalText = fallback ? draft : checked;
+      setRewrite(finalText);
+      rewriteRef.current = finalText;
       setDismissed([]);
-      saveRewriteState(jobId, { base: original, rewrite: accumulated, result: resultRef.current, dismissed: [] });
+      saveRewriteState(jobId, { base: original, rewrite: finalText, result: resultRef.current, dismissed: [] });
       setEditorKey((k) => k + 1);
+      setGenNotice(fallback ? "The wording check kept the draft. Review it before saving." : "");
       setGen({ kind: "idle" });
     } catch (err: unknown) {
-      setGen({ kind: "error", message: errorMessage(err, "Something went wrong.") });
+      if (generation.current !== controller) return;
+      if (draft) {
+        rewriteRef.current = draft;
+        setRewrite(draft);
+        setDismissed([]);
+        saveRewriteState(jobId, { base: original, rewrite: draft, result: resultRef.current, dismissed: [] });
+        setEditorKey((k) => k + 1);
+        setGenNotice("The wording check kept the draft. Review it before saving.");
+        setGen({ kind: "idle" });
+      } else {
+        setGen({ kind: "error", message: errorMessage(err, "Something went wrong.") });
+      }
+    } finally {
+      if (generation.current === controller) generation.current = null;
     }
   };
 
@@ -336,7 +378,7 @@ export function ResumeView({
         )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <Button
-            label={gen.kind === "loading" ? gen.message || "Generating…" : hasRewrite ? "Regenerate" : "Generate"}
+            label={gen.kind === "loading" ? `${gen.message}…` : hasRewrite ? "Regenerate" : "Generate"}
             variant="secondary"
             size="sm"
             onClick={generate}
@@ -344,7 +386,7 @@ export function ResumeView({
           />
           {editing ? (
             <>
-              <Button label="Cancel" variant="secondary" size="sm" onClick={cancelEdit} isDisabled={busy || gen.kind === "loading"} />
+              <Button label="Cancel" variant="secondary" size="sm" onClick={cancelEdit} isDisabled={busy} />
               <DropdownMenu
                 button={{ label: saving.kind === "loading" ? "Saving…" : "Save", variant: "primary", size: "sm", isDisabled: busy || gen.kind === "loading" }}
                 hasChevron
@@ -433,6 +475,8 @@ export function ResumeView({
       {saving.kind === "error" && (
         <Banner status="error" title={saving.message ?? "Could not save the resume."} className="text-sm" />
       )}
+      {genNotice && <Banner status="warning" title={genNotice} className="text-sm" />}
+      {gen.kind === "loading" && <p role="status" className="text-sm text-muted-foreground">{gen.message} · {elapsed}s</p>}
       {gen.kind === "error" && (
         <Banner status="error" title={gen.message ?? "Something went wrong."} className="text-sm" />
       )}

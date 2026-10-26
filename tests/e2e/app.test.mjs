@@ -212,6 +212,38 @@ describe("a job", () => {
     });
   });
 
+  it("can cancel the resume rewrite while checking wording", async () => {
+    await ui.step("cancel rewrite check", async () => {
+      const { page } = ui;
+      await page.goto(`${app.base}/jobs/${jobId}`, { waitUntil: "networkidle" });
+      await page.getByRole("button", { name: /^Resume(?: \(|$)/ }).click();
+      await page.getByRole("radio", { name: "Edit & export" }).click();
+      let releaseCheck;
+      const checkGate = new Promise((resolve) => { releaseCheck = resolve; });
+      await page.route("**/api/rewrite-resume", async (route) => {
+        const body = route.request().postDataJSON();
+        if (body.mode === "draft") {
+          await route.fulfill({ status: 200, contentType: "text/plain", body: "Jane Doe\nEngineer\nBuilt TypeScript tools for 24 teams." });
+        } else {
+          await checkGate;
+          try { await route.fulfill({ status: 200, contentType: "text/plain", body: body.currentText }); } catch { /* Fetch was aborted. */ }
+        }
+      });
+      try {
+        await page.getByRole("button", { name: "Generate", exact: true }).click();
+        await page.getByRole("status").filter({ hasText: /Checking wording/ }).waitFor();
+        const cancel = page.getByRole("button", { name: "Cancel", exact: true });
+        assert.equal(await cancel.isEnabled(), true);
+        await cancel.click();
+        await page.getByRole("button", { name: "Generate", exact: true }).waitFor();
+        assert.equal(await page.getByRole("status").filter({ hasText: /Checking wording/ }).count(), 0);
+      } finally {
+        releaseCheck();
+        await page.unroute("**/api/rewrite-resume");
+      }
+    });
+  });
+
   it("delete asks first: cancel keeps the job, confirm removes it", async () => {
     const doomed = (await app.req("POST", "/api/jobs", { body: { company: "Doomed", title: "Temp" } })).data.job.id;
     await ui.step("delete", async () => {
