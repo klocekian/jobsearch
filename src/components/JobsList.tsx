@@ -4,8 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import type { JobRow } from "@/lib/db/jobs";
-import { STATUS_OPTIONS, statusLabel } from "@/lib/status";
-import { BAND_VARIANTS, bandForScore } from "@/lib/fitness/schema";
+import { ACTIVE_STATUSES, STATUS_OPTIONS, statusLabel } from "@/lib/status";
+import { bandForScore } from "@/lib/fitness/schema";
+import { ScoreHeader, ScoreStrip } from "@/components/ui/ScoreStrip";
 import { formatDate, formatSalary } from "@/lib/format";
 import { useStoredValue } from "@/hooks/useStoredValue";
 import {
@@ -18,7 +19,6 @@ import { Icon } from "@/components/iconstack/Icon";
 import { Button } from "@/components/ui/Button";
 import { TextInput } from "@/components/ui/TextInput";
 import { Selector } from "@/components/ui/Selector";
-import { Badge } from "@/components/ui/Badge";
 import { Text } from "@/components/ui/Text";
 import { Spinner } from "@/components/ui/Spinner";
 import { Stack, HStack } from "@/components/ui/Stack";
@@ -36,16 +36,14 @@ type SortKey = "is_starred" | "company" | "title" | "status" | "salary_max" | "l
 // are refetched right after mutations (restore, confirm, import, status checks).
 const NO_STORE: RequestInit = { cache: "no-store" };
 
-/**
- * ATS match bands: 90+ is the bar a resume is tuned to (see job-activity),
- * 80s are close, below that needs work. A palette apart from the fitness
- * bands, so the two numbers never read as the same kind of thing.
- */
-function matchVariant(score: number): "purple" | "teal" | "error" {
-  if (score >= 90) return "purple";
-  if (score >= 80) return "teal";
-  return "error";
+/** Fit hover: the score and its band, e.g. "8 out of 10: Priority target". */
+function fitHover(score: number): string {
+  const band = bandForScore(score);
+  return `${score} out of 10: ${band.charAt(0).toUpperCase()}${band.slice(1)}`;
 }
+
+// The closed-posting check covers at most this many active jobs (checkActiveJobs' limit).
+const POSTING_CHECK_LIMIT = 50;
 
 interface JobsListProps {
   /** The page's full list, newest first (null until it loads) — the default view. */
@@ -178,10 +176,10 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
         action: "confirm",
         job_ids: autoClosedJobs.map((j) => j.id),
       });
-      setImportMsg(`Saved — ${data.confirmed} job${data.confirmed === 1 ? " stays" : "s stay"} closed.`);
+      setImportMsg(`${data.confirmed} job${data.confirmed === 1 ? " stays" : "s stay"} marked Posting closed.`);
       fetchJobs();
     } catch {
-      setImportMsg("Failed to save closed jobs.");
+      setImportMsg("Could not save the change. Try again.");
     } finally {
       setConfirming(false);
     }
@@ -192,11 +190,11 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
     try {
       const data = await apiSend<{ restored?: number }>("/api/jobs/check-status", "POST", { action: "undo" });
       if (data.restored) {
-        setImportMsg(`Successfully restored ${data.restored} job${data.restored === 1 ? "" : "s"} back to their active pipeline statuses.`);
+        setImportMsg(`Restored ${data.restored} job${data.restored === 1 ? "" : "s"} to the status ${data.restored === 1 ? "it" : "they"} had before.`);
         fetchJobs();
       }
     } catch {
-      setImportMsg("Failed to restore jobs.");
+      setImportMsg("Could not restore the jobs. Try again.");
     } finally {
       setRestoring(false);
     }
@@ -211,6 +209,7 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
   };
 
   const [checking, setChecking] = useState(false);
+  const checkablePostings = Math.min(POSTING_CHECK_LIMIT, (allJobs ?? []).filter((j) => j.url && ACTIVE_STATUSES.has(j.status)).length);
   const checkClosed = useCallback(async () => {
     setChecking(true);
     setImportMsg("");
@@ -220,13 +219,13 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
       );
       if (data.closed && data.closed > 0) {
         const names = data.closedJobs?.map((j) => `${j.company}${j.title ? ` — ${j.title}` : ""}`).join(", ") ?? "";
-        setImportMsg(`Checked ${data.checked} jobs — ${data.closed} closed and marked${names ? `: ${names}` : ""}.`);
+        setImportMsg(`Checked ${data.checked} postings. ${data.closed} ${data.closed === 1 ? "has" : "have"} closed and ${data.closed === 1 ? "is" : "are"} now marked Posting closed${names ? `: ${names}` : ""}.`);
         fetchJobs();
       } else {
-        setImportMsg(`Checked ${data.checked ?? 0} active jobs — all postings are still open.`);
+        setImportMsg(`Checked ${data.checked ?? 0} postings. All are still open.`);
       }
     } catch {
-      setImportMsg("Failed to check job URLs.");
+      setImportMsg("Could not check the postings. Try again.");
     } finally {
       setChecking(false);
     }
@@ -276,16 +275,16 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
   const allColumns: TableColumn<JobRow & Record<string, unknown>>[] = [
     {
       key: "is_starred",
-      header: <><Icon name="star" size={13} /><span className="sr-only">Starred</span></>,
+      header: <><Icon name="star" size={13} /><span className="sr-only">Shortlisted</span></>,
       width: pixel(40),
       sortable: true,
       firstDirection: "descending",
       renderCell: (job) => (
-        <Tooltip content={job.is_starred ? "Unstar" : "Star"}>
+        <Tooltip content={job.is_starred ? "Remove from shortlist" : "Add to shortlist"}>
           <button
             type="button"
             onClick={(e) => { e.preventDefault(); toggleStar(job); }}
-            aria-label={`${job.is_starred ? "Unstar" : "Star"} ${job.company} ${job.title}`}
+            aria-label={`${job.is_starred ? "Remove" : "Add"} ${job.company} ${job.title} ${job.is_starred ? "from" : "to"} shortlist`}
             aria-pressed={!!job.is_starred}
             className={`flex cursor-pointer rounded p-0.5 transition ${job.is_starred ? "text-amber-600" : "text-disabled hover:text-amber-600"}`}
           >
@@ -350,30 +349,24 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
     {
       // The pursuit score: the number that makes a recommendation.
       key: "fitness_score",
-      header: "Fitness",
-      width: pixel(90),
+      header: <ScoreHeader label="Fit" />,
+      width: pixel(96),
       sortable: true,
       firstDirection: "descending",
       renderCell: (job) =>
         job.fitness_score != null
-          ? <Badge variant={BAND_VARIANTS[bandForScore(job.fitness_score)] ?? "neutral"} label={`${job.fitness_score}/10`} />
+          ? <ScoreStrip value={job.fitness_score} max={10} hover={fitHover(job.fitness_score)} />
           : <Text>—</Text>,
     },
     {
       key: "match_score",
-      header: "ATS Match",
-      width: pixel(90),
+      header: <ScoreHeader label="Resume match" />,
+      width: pixel(110),
       sortable: true,
       firstDirection: "descending",
       renderCell: (job) =>
         job.match_score != null
-          ? (
-            <Tooltip content={job.match_resume_name ? `Scored with ${job.match_resume_name}` : null}>
-              <span>
-                <Badge variant={matchVariant(job.match_score)} label={`${job.match_score}%`} />
-              </span>
-            </Tooltip>
-          )
+          ? <ScoreStrip value={job.match_score} max={100} hover={`${job.match_score} out of 100${job.match_resume_name ? `, scored with ${job.match_resume_name}` : ""}`} />
           : <Text>—</Text>,
     },
     {
@@ -428,10 +421,10 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
             />
             <label className="flex cursor-pointer items-center gap-1.5 text-sm select-none">
               <input type="checkbox" checked={starredOnly} onChange={(e) => setStarredOnly(e.target.checked)} className="accent-amber-500" />
-              <span className={`inline-flex items-center gap-1 ${starredOnly ? "text-amber-700 font-medium" : "text-secondary"}`}><Icon name="star" size={13} fill={starredOnly ? "currentColor" : "none"} />Starred</span>
+              <span className={`inline-flex items-center gap-1 ${starredOnly ? "text-amber-700 font-medium" : "text-secondary"}`}><Icon name="star" size={13} fill={starredOnly ? "currentColor" : "none"} />Shortlisted</span>
             </label>
             <span className="ml-auto flex items-center gap-2">
-              <Button label={checking ? "Checking…" : "Check for closed postings"} variant="ghost" size="sm" icon={<Icon name="refresh" size={13} />} onClick={checkClosed} isDisabled={checking} />
+              <Button label={checking ? "Checking…" : `Check ${checkablePostings} posting${checkablePostings === 1 ? "" : "s"}`} variant="ghost" size="sm" icon={<Icon name="refresh" size={13} />} onClick={checkClosed} isDisabled={checking} />
               <Button label="Import from Google Sheet" variant="secondary" size="sm" icon={<Icon name="upload" size={13} />} onClick={() => setIsImportModalOpen(true)} />
             </span>
           </HStack>
@@ -441,18 +434,18 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span className="flex items-start gap-2 text-sm">
                   <Icon name="alert-triangle" size={16} className="mt-px" />
-                  <span><strong>{autoClosedJobs.length}</strong> job{autoClosedJobs.length === 1 ? " was" : "s were"} recently marked closed by an automated check — the posting looks to be taken down. Check it before restoring.</span>
+                  <span><strong>{autoClosedJobs.length}</strong> job{autoClosedJobs.length === 1 ? " was" : "s were"} marked Posting closed by an automatic check, because the posting seems to have been taken down. Check before you keep the change.</span>
                 </span>
                 <HStack gap={2} className="items-center">
                   <Button
-                    label={confirming ? "Saving…" : "This looks correct. Save."}
+                    label={confirming ? "Saving…" : "Keep as Posting closed"}
                     variant="primary"
                     size="sm"
                     onClick={confirmAutoClosed}
                     isDisabled={confirming || restoring}
                   />
                   <Button
-                    label={restoring ? "Restoring…" : "Restore to active pipeline"}
+                    label={restoring ? "Restoring…" : `Restore ${autoClosedJobs.length} job${autoClosedJobs.length === 1 ? "" : "s"}`}
                     variant="secondary"
                     size="sm"
                     onClick={undoAutoClosed}

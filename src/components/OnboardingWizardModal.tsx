@@ -198,7 +198,7 @@ const STEPS: OnboardingStep[] = [
   },
   {
     badge: "Step 5 of 5",
-    title: "Applying, Status Tracking & Notes",
+    title: "Statuses and notes",
     subtitle: "Manage your active pipeline from initial submission to offer.",
     content: (
       <div className="space-y-3.5">
@@ -212,20 +212,20 @@ const STEPS: OnboardingStep[] = [
             <span className="text-[11px] text-secondary">Submitted application</span>
           </div>
           <div className="p-2 rounded border border-purple-500/20 bg-purple-500/5 text-center">
-            <span className="text-xs font-bold text-purple-800 dark:text-purple-300 block">Screen</span>
-            <span className="text-[11px] text-secondary">Recruiter chat</span>
+            <span className="text-xs font-bold text-purple-800 dark:text-purple-300 block">Recruiter screen</span>
+            <span className="text-[11px] text-secondary">First call with a recruiter</span>
           </div>
           <div className="p-2 rounded border border-amber-500/20 bg-amber-500/5 text-center">
             <span className="text-xs font-bold text-amber-800 dark:text-amber-300 block">Interview</span>
-            <span className="text-[11px] text-secondary">Technical / Panel</span>
+            <span className="text-[11px] text-secondary">Technical or panel rounds</span>
           </div>
           <div className="p-2 rounded border border-emerald-500/20 bg-emerald-500/5 text-center">
             <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300 block">Offer</span>
             <span className="text-[11px] text-secondary">Offer extended</span>
           </div>
           <div className="p-2 rounded border border-rose-500/20 bg-rose-500/5 text-center">
-            <span className="text-xs font-bold text-rose-800 dark:text-rose-300 block">Closed</span>
-            <span className="text-[11px] text-secondary">Declined or filled</span>
+            <span className="text-xs font-bold text-rose-800 dark:text-rose-300 block">Rejected</span>
+            <span className="text-[11px] text-secondary">The company said no</span>
           </div>
         </div>
 

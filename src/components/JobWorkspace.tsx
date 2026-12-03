@@ -211,7 +211,7 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
   const rightTabBar = (
     <TabList value={rightTab} onChange={(v) => setRightTab(v as RightTab)} label="Analysis views">
       <Tab value="profile" label={fitness.saved ? `Fit · ${fitness.saved.score}/10` : "Fit"} />
-      <Tab value="resume" label={analyzed ? `Resume check · ${analyzed.report.score}` : "Resume check"} />
+      <Tab value="resume" label={analyzed ? `Resume match · ${analyzed.report.score}` : "Resume match"} />
       <Tab value="tools" label="Prepare" />
       <Tab value="application" label={submissions.length > 0 ? `Application (${submissions.length})` : "Application"} />
     </TabList>

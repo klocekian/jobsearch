@@ -11,7 +11,7 @@ import {
 import { getCandidateProfiles } from "@/lib/db/candidate-docs";
 import { getDefaultResume } from "@/lib/db/resumes";
 import { looksLikeHtml, normalizePostingText } from "@/lib/html-text";
-import { STATUS_OPTIONS, TERMINAL_STATUSES } from "@/lib/status";
+import { ACTIVE_STATUSES, STATUS_OPTIONS, TERMINAL_STATUSES } from "@/lib/status";
 import { checkJobStatus, type JobCheckResult } from "@/lib/job-status-check";
 import { evaluateFitnessDeterministic } from "@/lib/fitness/deterministic";
 import { FitnessResultSchema, type FitnessResult } from "@/lib/fitness/schema";
@@ -30,8 +30,7 @@ import { spend } from "@/lib/rate-limit";
 
 export const STATUS_VALUES = STATUS_OPTIONS.map((s) => s.value) as [string, ...string[]];
 
-/** Still in play: worth checking whether the posting is up, counted as active in summaries. */
-export const ACTIVE_STATUSES = new Set(["saved", "applying", "applied", "interview", "interview2", "onsite", "offer"]);
+export { ACTIVE_STATUSES };
 
 /**
  * Fields that ride along with a status change: moving to "applied" stamps

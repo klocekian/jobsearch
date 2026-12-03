@@ -35,10 +35,10 @@ describe("search cycle", () => {
     await page.getByRole("button", { name: "Remove Saved Studio Product Designer from shortlist" }).waitFor();
     await page.reload({ waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Shortlisted", exact: true }).click();
-    assert.equal(await page.getByRole("region", { name: "Opportunities" }).getByText("Saved Studio", { exact: true }).count(), 1);
-    assert.equal(await page.getByRole("region", { name: "Opportunities" }).getByText("Preparing Studio", { exact: true }).count(), 0);
+    assert.equal(await page.getByRole("region", { name: "Jobs" }).getByText("Saved Studio", { exact: true }).count(), 1);
+    assert.equal(await page.getByRole("region", { name: "Jobs" }).getByText("Preparing Studio", { exact: true }).count(), 0);
     await page.getByRole("textbox", { name: "Search jobs" }).fill("does not exist");
-    await page.getByRole("heading", { name: "No roles match this view" }).waitFor();
+    await page.getByRole("heading", { name: "No jobs match this view" }).waitFor();
   });
 
   it("j/k and arrow keys step through the Explore preview", async () => {
@@ -96,10 +96,10 @@ describe("search cycle", () => {
     assert.match(resumes.find((r) => r.name.endsWith("(copy)")).content, /revised/);
   });
 
-  it("separates conversations, preparation and waiting, with working detail links", async () => {
+  it("separates interviewing, preparation and waiting, with working detail links", async () => {
     const { page } = ui;
     await page.goto(`${app.base}/jobs?phase=applications`, { waitUntil: "networkidle" });
-    for (const name of ["Conversations", "Preparing", "Awaiting response"]) {
+    for (const name of ["Interviewing", "Preparing", "Awaiting response"]) {
       await page.getByRole("heading", { name: new RegExp(name) }).waitFor();
     }
     assert.equal(await page.getByText("Saved Studio", { exact: true }).count(), 0);

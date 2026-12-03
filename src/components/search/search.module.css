@@ -76,14 +76,12 @@
 .companyLogo { display: grid; place-items: center; width: 29px; height: 29px; flex-shrink: 0; background: var(--color-background-muted); border: 1px solid var(--line); border-radius: 6px; font-size: 10px; color: var(--color-text-body); font-weight: 600; }
 .star { border: 0; background: none; font-size: 18px !important; color: var(--muted); padding: 3px; line-height: 1; }
 .star[aria-pressed="true"] { color: var(--color-star); }
-.tag, .fitTag { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 500; color: var(--color-text-body); background: var(--color-background-muted); border-radius: 4px; padding: 3px 7px; white-space: nowrap; }
+.tag { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 500; color: var(--color-text-body); background: var(--color-background-muted); border-radius: 4px; padding: 3px 7px; white-space: nowrap; }
 .tag[data-status="applying"] { background: var(--color-warning-muted); color: var(--color-warning); }
 .tag[data-status="applied"] { background: var(--color-info-muted); color: var(--color-info); }
 .tag[data-status="interview"] { background: var(--color-success-muted); color: var(--color-success); }
 .tag[data-status="interview2"] { background: var(--color-cyan-muted); color: var(--color-cyan); }
 .tag[data-status="onsite"] { background: var(--color-teal-muted); color: var(--color-teal); }
-.fitTag { font-size: 12px; background: var(--color-success-muted); color: var(--color-success); font-weight: 600; padding: 2px 6px; }
-.fitTag small { display: inline !important; margin: 0 !important; color: var(--muted) !important; font-size: 9px !important; }
 .listFooter { padding: 12px 20px; display: flex; justify-content: space-between; gap: 10px; font-size: 10px; color: var(--muted); border-top: 1px solid var(--line); margin-top: auto; }
 .listFooter a:hover, .textLink:hover { text-decoration: underline; }
 .keyHint kbd { font: inherit; font-size: 9px; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; background: var(--color-background-surface); }

@@ -25,8 +25,8 @@ export function SearchNav({ name, aiStatus }: { name: string; aiStatus: AiConnec
     </nav>
     <div className={styles.navUtilities}>
       <p className={styles.navCaption}>LIBRARY</p>
-      <Link href="/jobs?view=tracker" aria-current={view === "tracker" ? "page" : undefined}><NavIcon kind="tracker" />All jobs & archive</Link>
-      <Link href="/profile?tab=extension"><NavIcon kind="capture" />Capture extension</Link>
+      <Link href="/jobs?view=tracker" aria-current={view === "tracker" ? "page" : undefined}><NavIcon kind="tracker" />All jobs</Link>
+      <Link href="/profile?tab=extension"><NavIcon kind="capture" />Chrome extension</Link>
     </div>
     <div className={styles.navBottom}>
       <div className={styles.settingsRow}><Link className={styles.navSettings} href="/profile" aria-current={pathname === "/profile" ? "page" : undefined}><NavIcon kind="settings" />Settings</Link><ThemeToggle className={styles.themeToggle} /></div>

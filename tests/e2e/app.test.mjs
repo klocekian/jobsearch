@@ -85,8 +85,8 @@ describe("jobs list", () => {
     await ui.step("confirm auto-closed", async () => {
       const { page } = ui;
       await page.goto(`${app.base}/jobs?view=tracker`, { waitUntil: "networkidle" });
-      await page.getByRole("button", { name: "This looks correct. Save." }).click();
-      await page.getByText(/Saved — 1 job stays closed/).waitFor();
+      await page.getByRole("button", { name: "Keep as Posting closed" }).click();
+      await page.getByText(/1 job stays marked Posting closed/).waitFor();
       assert.equal((await app.req("GET", "/api/jobs/check-status")).data.restorableCount, 0);
     });
   });
@@ -187,7 +187,7 @@ describe("theme, tooltips and keyboard", () => {
       await page.goto(`${app.base}/jobs/${jobId}`, { waitUntil: "networkidle" });
       await page.getByRole("button", { name: /^Fit/ }).focus();
       await page.keyboard.press("ArrowRight");
-      assert.equal(await page.getByRole("button", { name: /^Resume check/ }).getAttribute("aria-current"), "page");
+      assert.equal(await page.getByRole("button", { name: /^Resume match/ }).getAttribute("aria-current"), "page");
       await page.keyboard.press("End");
       assert.equal(await page.getByRole("button", { name: /^Application/ }).getAttribute("aria-current"), "page");
     });
