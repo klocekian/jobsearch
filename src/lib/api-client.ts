@@ -3,7 +3,8 @@
 // that into a thrown ApiError so callers can't silently ignore a failed write.
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  /** The route's machine-readable `code`, when it sends one (for example "no_provider"). */
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
     this.name = "ApiError";
   }
@@ -11,16 +12,18 @@ export class ApiError extends Error {
 
 async function errorFrom(res: Response): Promise<ApiError> {
   let message = `Request failed (${res.status}).`;
+  let code: string | undefined;
   const text = await res.text().catch(() => "");
   try {
-    const d = JSON.parse(text) as { error?: unknown };
+    const d = JSON.parse(text) as { error?: unknown; code?: unknown };
     if (typeof d?.error === "string" && d.error) message = d.error;
+    if (typeof d?.code === "string" && d.code) code = d.code;
   } catch {
     // Not JSON — a plain-text error from a streaming route is still worth
     // showing, but an HTML error page is not.
     if (text && !text.trimStart().startsWith("<")) message = text;
   }
-  return new ApiError(message, res.status);
+  return new ApiError(message, res.status, code);
 }
 
 /** fetch() that throws ApiError on a non-2xx status. Returns the raw response (for streams). */

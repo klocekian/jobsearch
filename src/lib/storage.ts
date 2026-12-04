@@ -193,8 +193,8 @@ function writeKey(store: Store, key: string, value: string | null): void {
 export const isOnboardingDone = (): boolean => readKey("local", "has_completed_onboarding_wizard_v1") === "true";
 export const markOnboardingDone = (): void => writeKey("local", "has_completed_onboarding_wizard_v1", "true");
 
-/** The job workspace's "with AI" toggle, shared by both Analyze buttons. */
-export const loadWithAi = (): boolean => readKey("local", "jobWorkspaceWithAi") === "1";
+/** The job workspace's "with AI" toggle, shared by both Analyze buttons. On until the user turns it off. */
+export const loadWithAi = (): boolean => readKey("local", "jobWorkspaceWithAi") !== "0";
 export const saveWithAi = (on: boolean): void => writeKey("local", "jobWorkspaceWithAi", on ? "1" : "0");
 
 /** null until the user has toggled the activity banner, so the caller's default applies. */
