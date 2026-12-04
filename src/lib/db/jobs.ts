@@ -27,6 +27,8 @@ export interface JobRow {
   fitness_run_at: string | null;
   /** JSON StoredJobActivity — the job's activity banner, written via MCP or AI. See lib/job-activity.ts. */
   activity_summary: string | null;
+  /** The company's own website domain, for its logo: NULL until looked up, '' when none was found. See lib/company-domain.ts. */
+  company_domain: string | null;
   created_at: string;
   updated_at: string;
   applied_at: string | null;
@@ -86,7 +88,7 @@ export async function listJobs(userId: number | null, opts?: {
   }
   const where = `WHERE ${conditions.join(" AND ")}`;
 
-  const listCols = "id, user_id, company, title, url, location, remote_type, salary_min, salary_max, salary_text, status, previous_status, auto_closed, notes, source, match_score, match_resume_name, fitness_score, fitness_run_at, is_starred, created_at, updated_at, applied_at";
+  const listCols = "id, user_id, company, title, url, location, remote_type, salary_min, salary_max, salary_text, status, previous_status, auto_closed, notes, source, match_score, match_resume_name, fitness_score, fitness_run_at, company_domain, is_starred, created_at, updated_at, applied_at";
   // Empty values last in either direction; newest first among ties.
   const result = await db.execute({ sql: `SELECT ${listCols} FROM jobs ${where} ORDER BY (${sortCol}) IS NULL, ${sortCol} ${order}, created_at DESC`, args: params });
   return result.rows.map(rowToJob);
@@ -132,6 +134,12 @@ export async function updateJob(id: number, data: JobUpdate): Promise<JobRow | u
 
   const result = await db.execute({ sql: `UPDATE jobs SET ${sets}, updated_at = datetime('now') WHERE id = ? RETURNING *`, args: [...values, id] });
   return result.rows[0] ? rowToJob(result.rows[0]) : undefined;
+}
+
+/** Record the looked-up company domain without touching updated_at: the lookup isn't an edit. */
+export async function setCompanyDomain(id: number, domain: string): Promise<void> {
+  const db = await getDb();
+  await db.execute({ sql: "UPDATE jobs SET company_domain = ? WHERE id = ?", args: [domain, id] });
 }
 
 export async function findMatchingJob(userId: number | null, data: { company?: string; title?: string; url?: string }): Promise<JobRow | undefined> {
