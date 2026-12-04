@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import type { JobRow } from "@/lib/db/jobs";
-import { PIPELINE_STATUSES, STATUS_DOT_COLORS, STATUS_TEXT_COLORS, furthestStage, reachedStage, statusLabel } from "@/lib/status";
+import { PIPELINE_STATUSES, STATUS_DEFINITIONS, STATUS_DOT_COLORS, STATUS_TEXT_COLORS, furthestStage, reachedStage, statusLabel } from "@/lib/status";
 import { formatDate } from "@/lib/format";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -13,13 +13,13 @@ import { Badge } from "@/components/ui/Badge";
 import { HStack } from "@/components/ui/Stack";
 import { Tooltip } from "@/components/ui/Tooltip";
 
-// One dot per job, laid out left to right along the pipeline. A job still in
-// play sits in its stage's column; a job that ended sits in the gap after the
-// last stage it reached, since a rejection is what kept it from the next one.
+// One dot per job, laid out left to right along the pipeline. An active job
+// sits in its stage's column; a job that ended sits in the gap after the last
+// stage it reached, since whatever ended it kept it from the next one.
 const FATES = {
-  here: { word: "in play", color: "var(--color-text-strong)", text: "var(--color-text-primary)" },
+  here: { word: "active", color: "var(--color-text-strong)", text: "var(--color-text-primary)" },
   rejected: { word: "rejected", color: STATUS_DOT_COLORS.rejected, text: STATUS_TEXT_COLORS.rejected },
-  other: { word: "dropped", color: "light-dark(#cfcfcf, #5c5c5c)", text: "var(--color-text-secondary)" },
+  other: { word: "ended", color: "light-dark(#cfcfcf, #5c5c5c)", text: "var(--color-text-secondary)" },
 } as const;
 type Fate = keyof typeof FATES;
 
@@ -29,13 +29,7 @@ type Selection = { row: "reached" | Fate; stage?: string };
 // The 5 gates shown per job row in the selected-jobs list — a simplified
 // view of the pipeline (skips "applying", stops at Onsite since Offer/
 // Accepted are rare terminal-ish states better read from the status pill).
-const GATES = [
-  { key: "saved", label: "Saved" },
-  { key: "applied", label: "Applied" },
-  { key: "interview", label: "Recruiter" },
-  { key: "interview2", label: "Interview" },
-  { key: "onsite", label: "Onsite" },
-];
+const GATES = ["saved", "applied", "interview", "interview2", "onsite"].map((key) => ({ key, label: statusLabel(key) }));
 
 /** How many of the 5 GATES a job has reached, based on its furthest pipeline
  * stage — for terminal statuses (rejected/withdrawn/etc.), that's wherever
@@ -79,8 +73,8 @@ function Swatch({ color }: { color: string }) {
   return <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ backgroundColor: color }} />;
 }
 
-/** A clickable count, e.g. "29 rejected", in its fate's color. */
-function FateCount({ n, word, color, selected, onClick, label }: { n: number; word?: string; color: string; selected: boolean; onClick: () => void; label: string }) {
+/** A clickable count, e.g. "29 rejected", in its fate's color. Stacked puts the word under the number, for the narrow gap columns. */
+function FateCount({ n, word, color, selected, onClick, label, stacked }: { n: number; word: string; color: string; selected: boolean; onClick: () => void; label: string; stacked?: boolean }) {
   if (n === 0) return null;
   return (
     <button
@@ -91,9 +85,18 @@ function FateCount({ n, word, color, selected, onClick, label }: { n: number; wo
       className={`whitespace-nowrap rounded px-1 text-[12px] tabular-nums transition ${selected ? "bg-[var(--color-background-inverted)] text-[var(--color-background-body)]" : "hover:bg-muted"}`}
       style={selected ? undefined : { color }}
     >
-      <span className="font-semibold">{n}</span>{word && ` ${word}`}
+      {stacked
+        ? <><span className="block font-semibold">{n}</span><span className="block text-[11px]">{word}</span></>
+        : <><span className="font-semibold">{n}</span> {word}</>}
     </button>
   );
+}
+
+/** Hover text for an Ended count: how many of each closing status, e.g. "2 Withdrawn, 1 Posting closed". */
+function endedBreakdown(jobs: JobRow[]): string {
+  const counts = new Map<string, number>();
+  for (const j of jobs) counts.set(j.status, (counts.get(j.status) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([status, n]) => `${n} ${statusLabel(status)}`).join(", ");
 }
 
 // Dots stack in rows of five, so they count like tally marks.
@@ -152,11 +155,11 @@ export function JobsFunnel({ jobs }: { jobs: JobRow[] }) {
       selectedLabel = `Reached ${statusLabel(stage)}`;
     } else if (row === "here") {
       selectedJobs = s ? s.here : stages.flatMap((x) => x.here);
-      selectedLabel = s ? `In play at ${s.label}` : "In play";
+      selectedLabel = s ? `Active at ${s.label}` : "Active";
     } else {
       const fate = row as "rejected" | "other";
       selectedJobs = s ? s[fate] : stages.flatMap((x) => x[fate]);
-      selectedLabel = `${fate === "rejected" ? "Rejected" : "Dropped"}${between}`;
+      selectedLabel = `${fate === "rejected" ? "Rejected" : "Ended"}${between}`;
     }
   }
 
@@ -173,17 +176,20 @@ export function JobsFunnel({ jobs }: { jobs: JobRow[] }) {
     <div>
       <Card className="p-4 sm:p-5">
         <div className="mb-1 flex items-baseline justify-between">
-          <Heading level={3}>Application pipeline</Heading>
-          <Text type="supporting" color="secondary">{jobs.length} jobs tracked</Text>
+          <Heading level={3}>Pipeline</Heading>
+          <Text type="supporting" color="secondary">{jobs.length} jobs</Text>
         </div>
-        <Text as="p" type="supporting" color="secondary" className="mb-4">
-          Each dot is a job. <Swatch color={FATES.here.color} />
-          <FateCount n={totals.here} word="in play" color={FATES.here.text} selected={isSel("here")} onClick={() => toggle("here")} label={`${totals.here} in play`} /> sit at their stage; the rest stopped in the gap before the next one:{" "}
-          <Swatch color={FATES.rejected.color} />
-          <FateCount n={totals.rejected} word="rejected" color={FATES.rejected.text} selected={isSel("rejected")} onClick={() => toggle("rejected")} label={`${totals.rejected} rejected`} />{" "}
-          <Swatch color={FATES.other.color} />
-          <FateCount n={totals.other} word="dropped" color={FATES.other.text} selected={isSel("other")} onClick={() => toggle("other")} label={`${totals.other} dropped`} />
+        <Text as="p" type="supporting" color="secondary" className="mb-1.5">
+          Each dot is a job: under a stage if it&apos;s still active there, or between two stages if it ended after the first.
         </Text>
+        <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {(["here", "rejected", "other"] as const).map((f) => (
+            <span key={f} className="inline-flex items-center">
+              <Swatch color={FATES[f].color} />
+              <FateCount n={totals[f]} word={FATES[f].word} color={FATES[f].text} selected={isSel(f)} onClick={() => toggle(f)} label={`${totals[f]} ${FATES[f].word}`} />
+            </span>
+          ))}
+        </div>
 
         <div className="overflow-x-auto">
           <div className="grid min-w-[640px] items-end" style={{ gridTemplateColumns: columns, columnGap: 4 }}>
@@ -202,24 +208,26 @@ export function JobsFunnel({ jobs }: { jobs: JobRow[] }) {
               <div key={s.stage} className="contents">
                 {/* The first column hugs the left edge so its labels never clip there */}
                 <div className={`flex flex-col self-start pt-1.5 ${i === 0 ? "items-start text-left" : "items-center text-center"}`}>
-                  <button
-                    type="button"
-                    onClick={() => toggle("reached", s.stage)}
-                    aria-pressed={isSel("reached", s.stage)}
-                    className={`rounded px-1 leading-tight transition ${isSel("reached", s.stage) ? "bg-muted" : "hover:bg-muted"}`}
-                  >
-                    <Text type="supporting" weight="semibold" display="block" className="whitespace-nowrap">{s.label}</Text>
-                  </button>
-                  <FateCount n={s.here.length} word="in play" color={FATES.here.text} selected={isSel("here", s.stage)} onClick={() => toggle("here", s.stage)} label={`${s.here.length} in play at ${s.label}`} />
+                  <Tooltip content={STATUS_DEFINITIONS[s.stage]}>
+                    <button
+                      type="button"
+                      onClick={() => toggle("reached", s.stage)}
+                      aria-pressed={isSel("reached", s.stage)}
+                      className={`rounded px-1 leading-tight transition ${isSel("reached", s.stage) ? "bg-muted" : "hover:bg-muted"}`}
+                    >
+                      <Text type="supporting" weight="semibold" display="block" className="whitespace-nowrap">{s.label}</Text>
+                    </button>
+                  </Tooltip>
+                  <FateCount n={s.here.length} word={FATES.here.word} color={FATES.here.text} selected={isSel("here", s.stage)} onClick={() => toggle("here", s.stage)} label={`${s.here.length} active at ${s.label}`} />
                   <span className="whitespace-nowrap text-[11px] tabular-nums text-secondary">{s.reached} reached</span>
                 </div>
                 {i < stages.length - 1 && (
                   <div className="flex flex-col items-center self-start pt-1.5 text-center">
-                    <FateCount n={s.rejected.length} color={FATES.rejected.text} selected={isSel("rejected", s.stage)} onClick={() => toggle("rejected", s.stage)} label={`${s.rejected.length} rejected after ${s.label}`} />
+                    <FateCount stacked n={s.rejected.length} word={FATES.rejected.word} color={FATES.rejected.text} selected={isSel("rejected", s.stage)} onClick={() => toggle("rejected", s.stage)} label={`${s.rejected.length} rejected after ${s.label}`} />
                     {s.other.length > 0 && (
-                      <Tooltip content={s.other.map((j) => statusLabel(j.status).toLowerCase()).sort().join(", ")}>
+                      <Tooltip content={endedBreakdown(s.other)}>
                         <span>
-                          <FateCount n={s.other.length} color={FATES.other.text} selected={isSel("other", s.stage)} onClick={() => toggle("other", s.stage)} label={`${s.other.length} dropped after ${s.label}`} />
+                          <FateCount stacked n={s.other.length} word={FATES.other.word} color={FATES.other.text} selected={isSel("other", s.stage)} onClick={() => toggle("other", s.stage)} label={`${s.other.length} ended after ${s.label}`} />
                         </span>
                       </Tooltip>
                     )}

@@ -1,19 +1,40 @@
 export const STATUS_OPTIONS = [
   { value: "saved", label: "Saved" },
-  { value: "applying", label: "Applying" },
+  { value: "applying", label: "Preparing" },
   { value: "applied", label: "Applied" },
-  { value: "interview", label: "Recruiter" },
+  { value: "interview", label: "Recruiter screen" },
   { value: "interview2", label: "Interview" },
   { value: "onsite", label: "Onsite" },
   { value: "offer", label: "Offer" },
   { value: "accepted", label: "Accepted" },
   { value: "rejected", label: "Rejected" },
-  { value: "stale", label: "Stale" },
+  { value: "stale", label: "No response" },
   { value: "declined", label: "Declined" },
   { value: "withdrawn", label: "Withdrawn" },
   { value: "abandoned", label: "Abandoned" },
-  { value: "closed", label: "Closed" },
+  { value: "closed", label: "Posting closed" },
 ] as const;
+
+/**
+ * Every status, defined once in a plain sentence. Screens show it as hover text
+ * so the label itself can stay a short name.
+ */
+export const STATUS_DEFINITIONS: Record<string, string> = {
+  saved: "You saved the posting and haven't started an application.",
+  applying: "You're getting the application ready but haven't sent it.",
+  applied: "You sent the application and haven't heard back.",
+  interview: "A recruiter contacted you or you have a screening call.",
+  interview2: "You're in interviews with the hiring team.",
+  onsite: "You're at the final round of interviews.",
+  offer: "The company made you an offer.",
+  accepted: "You accepted the offer.",
+  rejected: "The company said no.",
+  stale: "The company stopped replying.",
+  declined: "You turned down an offer or an interview.",
+  withdrawn: "You told the company you're no longer interested.",
+  abandoned: "You stopped pursuing the job without telling the company.",
+  closed: "The posting was taken down.",
+};
 
 export function statusLabel(status: string): string {
   return STATUS_OPTIONS.find((s) => s.value === status)?.label ?? status;
@@ -27,6 +48,9 @@ export const TERMINAL_STATUSES: ReadonlySet<string> = new Set(["rejected", "stal
  * job's run, and previous_status records the stage it stopped at.
  */
 export const PIPELINE_STATUSES: readonly string[] = ["saved", "applying", "applied", "interview", "interview2", "onsite", "offer", "accepted"];
+
+/** Active: still moving, so worth checking whether the posting is up. Accepted is the end of the line, not active. */
+export const ACTIVE_STATUSES: ReadonlySet<string> = new Set(["saved", "applying", "applied", "interview", "interview2", "onsite", "offer"]);
 
 /** Statuses that mean an application went in. */
 export const SUBMITTED_STATUSES: ReadonlySet<string> = new Set(["applied", "interview", "interview2", "onsite", "offer", "accepted"]);

@@ -67,9 +67,9 @@ const shots: Record<string, (page: Page) => Promise<void>> = {
   async drilldown(page) {
     await page.setViewportSize({ width: 1600, height: 1000 });
     await page.goto(BASE + "/jobs?view=tracker", { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: /in play at Recruiter$/ }).click();
+    await page.getByRole("button", { name: /active at Recruiter screen$/ }).click();
     await settle(page, 600);
-    const card = await cardOf(page, "Application pipeline");
+    const card = await cardOf(page, "Pipeline");
     const banner = await page.evaluate(() => {
       const b = [...document.querySelectorAll("*")].find((e) => e.childElementCount === 0 && e.textContent?.includes("This is a numbers game"));
       return b ? (b.closest(".rounded-lg") as HTMLElement).getBoundingClientRect().top + scrollY : null;
@@ -87,7 +87,7 @@ const shots: Record<string, (page: Page) => Promise<void>> = {
   async ats() {
     const { browser: b2, page } = await open({ width: 1240, height: 680, scale: 2.4, storage });
     await job(page, ids.fernway);
-    await analysisTab(page, /^Resume check/).click();
+    await analysisTab(page, /^Resume match/).click();
     await settle(page, 900);
     await page.screenshot({ path: OUT + "ats-qualification.png", clip: await paneRect(page) });
     await b2.close();
@@ -95,7 +95,7 @@ const shots: Record<string, (page: Page) => Promise<void>> = {
   async slop() {
     const { browser: b2, page } = await open({ width: 1600, height: 900, scale: 2.2, storage });
     await job(page, ids.fernway);
-    await analysisTab(page, /^Resume check/).click();
+    await analysisTab(page, /^Resume match/).click();
     await page.waitForTimeout(600);
     await page.getByText(/^AI slop/).first().click();
     await settle(page, 500);
@@ -171,7 +171,7 @@ const shots: Record<string, (page: Page) => Promise<void>> = {
       await p.screenshot({ path: OUT + file + "-mobile.png", clip: { x: b.x + 4, y: top, width: b.width - 8, height: Math.round((b.width - 8) * ratio) } });
     };
     await job(p, ids.fernway);
-    await analysisTab(p, /^Resume check/).click();
+    await analysisTab(p, /^Resume match/).click();
     await settle(p, 900);
     await crop("ats-qualification", 757 / 1200);
     await analysisTab(p, /^Prepare/).click();
@@ -197,9 +197,9 @@ const shots: Record<string, (page: Page) => Promise<void>> = {
     // Recruiter drilldown, left part of the pipeline card.
     await p.setViewportSize({ width: 1600, height: 1000 });
     await p.goto(BASE + "/jobs?view=tracker", { waitUntil: "networkidle" });
-    await p.getByRole("button", { name: /in play at Recruiter$/ }).click();
+    await p.getByRole("button", { name: /active at Recruiter screen$/ }).click();
     await settle(p, 600);
-    const c = await cardOf(p, "Application pipeline");
+    const c = await cardOf(p, "Pipeline");
     const w = Math.round(c.width * 0.56);
     await p.screenshot({ path: OUT + "pipeline-drilldown-mobile.png", clip: { x: c.x + 6, y: c.y + 14, width: w, height: Math.min(Math.round(w * 1061 / 1200), c.height - 24) } });
 

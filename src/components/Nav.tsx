@@ -54,11 +54,11 @@ function useAiStatus(user: NavUser | null): AiConnection {
 }
 
 const SECTIONS = [
-  ["#capture", "Save jobs"],
-  ["#fitness", "Understand your fit"],
-  ["#ats-engine", "Resume checks"],
-  ["#rewriter", "Tailor your resume"],
-  ["#ai", "Use with Claude"],
+  ["#capture", "Chrome extension"],
+  ["#fitness", "Fit"],
+  ["#ats-engine", "Resume match"],
+  ["#rewriter", "Tailoring"],
+  ["#ai", "Claude"],
 ];
 
 function PublicNav({ signedIn, isLanding }: { signedIn: boolean; isLanding: boolean }) {

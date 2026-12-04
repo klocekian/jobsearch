@@ -63,7 +63,7 @@ export function JobsPageClient({ jobsPromise }: { jobsPromise: Promise<JobRow[]>
 
   return (
     <Page
-      title="All jobs & archive"
+      title="All jobs"
       crumb={{ label: "Library" }}
       actions={<Button label="Save a job" variant="primary" size="sm" href="/jobs?add=1" icon={<Icon name="plus" size={13} />} />}
     >
