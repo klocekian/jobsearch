@@ -92,6 +92,13 @@ function FateCount({ n, word, color, selected, onClick, label, stacked }: { n: n
   );
 }
 
+/** The share of all jobs that got to a stage, as a whole percentage. A few jobs out of many show as "<1%", not "0%". */
+function shareOfJobs(n: number, total: number): string {
+  if (!total || !n) return "0%";
+  const pct = Math.round((n / total) * 100);
+  return pct === 0 ? "<1%" : `${pct}%`;
+}
+
 /** Hover text for an Ended count: how many of each closing status, e.g. "2 Withdrawn, 1 Posting closed". */
 function endedBreakdown(jobs: JobRow[]): string {
   const counts = new Map<string, number>();
@@ -152,7 +159,7 @@ export function JobsFunnel({ jobs }: { jobs: JobRow[] }) {
     const s = stages[i];
     if (row === "reached" && stage) {
       selectedJobs = jobs.filter((j) => reachedStage(j, stage));
-      selectedLabel = `Reached ${statusLabel(stage)}`;
+      selectedLabel = `${statusLabel(stage)} or further`;
     } else if (row === "here") {
       selectedJobs = s ? s.here : stages.flatMap((x) => x.here);
       selectedLabel = s ? `Active at ${s.label}` : "Active";
@@ -203,7 +210,7 @@ export function JobsFunnel({ jobs }: { jobs: JobRow[] }) {
 
             <div className="col-span-full mt-1.5 border-t border-border" />
 
-            {/* Labels: stage name, how many reached it, how many are there now; gap counts */}
+            {/* Labels: stage name, how many are there now, and the share of all jobs that got this far; gap counts */}
             {stages.map((s, i) => (
               <div key={s.stage} className="contents">
                 {/* The first column hugs the left edge so its labels never clip there */}
@@ -219,7 +226,9 @@ export function JobsFunnel({ jobs }: { jobs: JobRow[] }) {
                     </button>
                   </Tooltip>
                   <FateCount n={s.here.length} word={FATES.here.word} color={FATES.here.text} selected={isSel("here", s.stage)} onClick={() => toggle("here", s.stage)} label={`${s.here.length} active at ${s.label}`} />
-                  <span className="whitespace-nowrap text-[11px] tabular-nums text-secondary">{s.reached} reached</span>
+                  <Tooltip content={`${s.reached} of ${jobs.length} jobs got to ${s.label} or further.`}>
+                    <span className="whitespace-nowrap text-[11px] tabular-nums text-secondary">{shareOfJobs(s.reached, jobs.length)}</span>
+                  </Tooltip>
                 </div>
                 {i < stages.length - 1 && (
                   <div className="flex flex-col items-center self-start pt-1.5 text-center">

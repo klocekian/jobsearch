@@ -318,7 +318,7 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
     {
       key: "status",
       header: "Status",
-      width: pixel(isMobile ? 110 : 150),
+      width: pixel(isMobile ? 130 : 172),
       sortable: true,
       renderCell: (job) => (
         <Selector
