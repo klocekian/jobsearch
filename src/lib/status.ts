@@ -52,6 +52,21 @@ export const PIPELINE_STATUSES: readonly string[] = ["saved", "applying", "appli
 /** Active: still moving, so worth checking whether the posting is up. Accepted is the end of the line, not active. */
 export const ACTIVE_STATUSES: ReadonlySet<string> = new Set(["saved", "applying", "applied", "interview", "interview2", "onsite", "offer"]);
 
+/** How a job that left the pipeline ended: the company said no, you ended it, or it went nowhere. */
+export type ExitKind = "rejected" | "withdrew" | "lapsed";
+
+export function exitKind(status: string): ExitKind {
+  if (status === "rejected") return "rejected";
+  if (status === "withdrawn" || status === "declined" || status === "abandoned") return "withdrew";
+  return "lapsed";
+}
+
+export const EXIT_DEFINITIONS: Record<ExitKind, string> = {
+  rejected: "The company said no.",
+  withdrew: "You ended it by withdrawing, declining, or no longer pursuing the job.",
+  lapsed: "It went nowhere because the company stopped replying or the posting closed.",
+};
+
 /** Statuses that mean an application went in. */
 export const SUBMITTED_STATUSES: ReadonlySet<string> = new Set(["applied", "interview", "interview2", "onsite", "offer", "accepted"]);
 

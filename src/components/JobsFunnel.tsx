@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import type { JobRow } from "@/lib/db/jobs";
-import { PIPELINE_STATUSES, STATUS_DEFINITIONS, STATUS_DOT_COLORS, STATUS_TEXT_COLORS, furthestStage, reachedStage, statusLabel } from "@/lib/status";
+import { EXIT_DEFINITIONS, PIPELINE_STATUSES, STATUS_DEFINITIONS, exitKind, STATUS_DOT_COLORS, STATUS_TEXT_COLORS, furthestStage, reachedStage, statusLabel } from "@/lib/status";
 import { formatDate } from "@/lib/format";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -13,15 +13,18 @@ import { Badge } from "@/components/ui/Badge";
 import { HStack } from "@/components/ui/Stack";
 import { Tooltip } from "@/components/ui/Tooltip";
 
-// One dot per job, laid out left to right along the pipeline. An active job
-// sits in its stage's column; a job that ended sits in the gap after the last
-// stage it reached, since whatever ended it kept it from the next one.
+// One dot per job, grouped by stage left to right along the pipeline. Above the
+// line, the jobs still active at each stage. Below it, the jobs that ended after
+// that stage (the last one they reached), one strip per way they ended.
 const FATES = {
-  here: { word: "active", color: "var(--color-text-strong)", text: "var(--color-text-primary)" },
-  rejected: { word: "rejected", color: STATUS_DOT_COLORS.rejected, text: STATUS_TEXT_COLORS.rejected },
-  other: { word: "ended", color: "light-dark(#cfcfcf, #5c5c5c)", text: "var(--color-text-secondary)" },
+  here: { word: "active", color: "var(--color-text-strong)", text: "var(--color-text-primary)", hollow: false },
+  rejected: { word: "rejected", color: STATUS_DOT_COLORS.rejected, text: STATUS_TEXT_COLORS.rejected, hollow: false },
+  withdrew: { word: "withdrew", color: "light-dark(#8f8f8f, #9a9a9a)", text: "var(--color-text-secondary)", hollow: false },
+  lapsed: { word: "lapsed", color: "light-dark(#a8a8a8, #7a7a7a)", text: "var(--color-text-secondary)", hollow: true },
 } as const;
 type Fate = keyof typeof FATES;
+const EXITS = ["rejected", "withdrew", "lapsed"] as const;
+type Exit = (typeof EXITS)[number];
 
 /** A selection: everyone who reached a stage, or one fate at or after a stage (all stages when `stage` is unset). */
 type Selection = { row: "reached" | Fate; stage?: string };
@@ -69,8 +72,14 @@ function GateStepper({ job }: { job: JobRow }) {
   );
 }
 
-function Swatch({ color }: { color: string }) {
-  return <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ backgroundColor: color }} />;
+/** How a fate's dot is painted: filled, or (for lapsed) an outline, so it reads apart in grayscale too. */
+function dotStyle(fate: Fate): React.CSSProperties {
+  const { color, hollow } = FATES[fate];
+  return hollow ? { boxShadow: `inset 0 0 0 1.5px ${color}` } : { backgroundColor: color };
+}
+
+function Swatch({ fate }: { fate: Fate }) {
+  return <span className="mr-1 inline-block h-2 w-2 rounded-full" style={dotStyle(fate)} />;
 }
 
 /**
@@ -103,43 +112,59 @@ function shareOfJobs(n: number, total: number): string {
   return pct === 0 ? "<1%" : `${pct}%`;
 }
 
-/** Hover text for an Ended count: how many of each closing status, e.g. "2 Withdrawn, 1 Posting closed". */
-function endedBreakdown(jobs: JobRow[]): string {
+/** Hover text for a withdrew or lapsed count: how many of each closing status, e.g. "2 Withdrawn, 1 Declined". */
+function statusBreakdown(jobs: JobRow[]): string {
   const counts = new Map<string, number>();
   for (const j of jobs) counts.set(j.status, (counts.get(j.status) ?? 0) + 1);
   return [...counts].sort((a, b) => b[1] - a[1]).map(([status, n]) => `${n} ${statusLabel(status)}`).join(", ");
 }
 
-/** One column of the chart above the line: its count labels, then its dots, sitting on the line. */
-function StackColumn({ align = "center", children }: { align?: "start" | "center"; children: React.ReactNode }) {
-  return (
-    <div className={`flex flex-col gap-1 self-end ${align === "start" ? "items-start justify-self-start" : "items-center justify-self-center text-center"}`}>
-      {children}
-    </div>
-  );
-}
-
 // Dots stack in rows of five, so they count like tally marks.
 const PER_ROW = 5;
 
-/** A column of job dots, filled from the bottom. Past `max` it shows the newest and says how many more. */
-function DotStack({ groups, max }: { groups: { fate: Fate; jobs: JobRow[] }[]; max: number }) {
-  const all = groups.flatMap((g) => [...g.jobs].sort((x, y) => y.created_at.localeCompare(x.created_at)).map((job) => ({ job, color: FATES[g.fate].color })));
-  const shown = all.slice(0, max);
-  const rows: (typeof shown)[] = [];
+/** One job's dot, linking to the job. */
+function JobDot({ job, fate }: { job: JobRow; fate: Fate }) {
+  return (
+    <Tooltip content={`${job.company || "—"} · ${job.title || "—"}`}>
+      <Link href={`/jobs/${job.id}`} aria-label={`${job.company || "Untitled"}, ${statusLabel(job.status)}`} className="block h-[7px] w-[7px] shrink-0 rounded-full transition-transform hover:scale-150" style={dotStyle(fate)} />
+    </Tooltip>
+  );
+}
+
+const newestFirst = (jobs: JobRow[]) => [...jobs].sort((x, y) => y.created_at.localeCompare(x.created_at));
+
+/** Active jobs above the line: a column of dots in rows of five, filled from the bottom. Past `max` it shows the newest and says how many more. */
+function DotStack({ jobs, max }: { jobs: JobRow[]; max: number }) {
+  const shown = newestFirst(jobs).slice(0, max);
+  const rows: JobRow[][] = [];
   for (let i = 0; i < shown.length; i += PER_ROW) rows.push(shown.slice(i, i + PER_ROW));
   return (
     <div className="flex flex-col-reverse items-start gap-[2px]" style={{ width: PER_ROW * 9 - 2 }}>
       {rows.map((row, r) => (
         <div key={r} className="flex gap-[2px]">
-          {row.map(({ job, color }) => (
-            <Tooltip key={job.id} content={`${job.company || "—"} · ${job.title || "—"}`}>
-              <Link href={`/jobs/${job.id}`} aria-label={`${job.company || "Untitled"}, ${statusLabel(job.status)}`} className="block h-[7px] w-[7px] shrink-0 rounded-full transition-transform hover:scale-150" style={{ backgroundColor: color }} />
-            </Tooltip>
-          ))}
+          {row.map((job) => <JobDot key={job.id} job={job} fate="here" />)}
         </div>
       ))}
-      {all.length > shown.length && <span className="mb-0.5 whitespace-nowrap text-[11px] tabular-nums text-secondary">+{all.length - shown.length} more</span>}
+      {jobs.length > shown.length && <span className="mb-0.5 whitespace-nowrap text-[11px] tabular-nums text-secondary">+{jobs.length - shown.length} more</span>}
+    </div>
+  );
+}
+
+// Strips below the line wrap at ten dots a row, so a big count grows down, never sideways.
+const STRIP_PER_ROW = 10;
+const STRIP_MAX = STRIP_PER_ROW * 10;
+
+/** Ended jobs below the line: the count, then the dots hanging under it in rows of ten. */
+function ExitStrip({ fate, jobs, children }: { fate: Exit; jobs: JobRow[]; children: React.ReactNode }) {
+  if (!jobs.length) return null;
+  const shown = newestFirst(jobs).slice(0, STRIP_MAX);
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {children}
+      <div className="flex flex-wrap gap-[2px] px-1" style={{ width: STRIP_PER_ROW * 9 - 2 + 8 }}>
+        {shown.map((job) => <JobDot key={job.id} job={job} fate={fate} />)}
+      </div>
+      {jobs.length > shown.length && <span className="px-1 whitespace-nowrap text-[11px] tabular-nums text-secondary">+{jobs.length - shown.length} more</span>}
     </div>
   );
 }
@@ -154,19 +179,16 @@ export function JobsFunnel({ jobs }: { jobs: JobRow[] }) {
       label: statusLabel(stage),
       reached: jobs.filter((j) => reachedStage(j, stage)).length,
       here: jobs.filter((j) => j.status === stage),
-      rejected: stopped.filter((j) => j.status === "rejected"),
-      other: stopped.filter((j) => j.status !== "rejected"),
+      rejected: stopped.filter((j) => exitKind(j.status) === "rejected"),
+      withdrew: stopped.filter((j) => exitKind(j.status) === "withdrew"),
+      lapsed: stopped.filter((j) => exitKind(j.status) === "lapsed"),
     };
   });
-  // Only the first stack of each kind spells out its word; after that the color says it.
-  const firstStack = {
-    here: stages.findIndex((s) => s.here.length > 0),
-    rejected: stages.findIndex((s) => s.rejected.length > 0),
-    other: stages.findIndex((s) => s.other.length > 0),
-  };
-  const wordAt = (fate: Fate, i: number) => (firstStack[fate] === i ? FATES[fate].word : undefined);
-  const totals = { here: 0, rejected: 0, other: 0 };
-  for (const s of stages) for (const f of ["here", "rejected", "other"] as const) totals[f] += s[f].length;
+  const FATE_KEYS = ["here", ...EXITS] as const;
+  // Above the line only the first count spells out "active"; after that the color says it.
+  const firstAt = Object.fromEntries(FATE_KEYS.map((f) => [f, stages.findIndex((s) => s[f].length > 0)])) as Record<Fate, number>;
+  const wordAt = (fate: Fate, i: number) => (firstAt[fate] === i ? FATES[fate].word : undefined);
+  const totals = Object.fromEntries(FATE_KEYS.map((f) => [f, stages.reduce((n, s) => n + s[f].length, 0)])) as Record<Fate, number>;
 
   // Selected jobs
   let selectedJobs: JobRow[] = [];
@@ -174,8 +196,6 @@ export function JobsFunnel({ jobs }: { jobs: JobRow[] }) {
   if (selected) {
     const { row, stage } = selected;
     const i = stage ? PIPELINE_STATUSES.indexOf(stage) : -1;
-    const next = PIPELINE_STATUSES[i + 1];
-    const between = stage && next ? ` between ${statusLabel(stage)} and ${statusLabel(next)}` : stage ? ` after ${statusLabel(stage)}` : "";
     const s = stages[i];
     if (row === "reached" && stage) {
       selectedJobs = jobs.filter((j) => reachedStage(j, stage));
@@ -184,9 +204,10 @@ export function JobsFunnel({ jobs }: { jobs: JobRow[] }) {
       selectedJobs = s ? s.here : stages.flatMap((x) => x.here);
       selectedLabel = s ? `Active at ${s.label}` : "Active";
     } else {
-      const fate = row as "rejected" | "other";
+      const fate = row as Exit;
       selectedJobs = s ? s[fate] : stages.flatMap((x) => x[fate]);
-      selectedLabel = `${fate === "rejected" ? "Rejected" : "Ended"}${between}`;
+      const word = FATES[fate].word;
+      selectedLabel = `${word.charAt(0).toUpperCase()}${word.slice(1)}${s ? ` after ${s.label}` : ""}`;
     }
   }
 
@@ -194,10 +215,8 @@ export function JobsFunnel({ jobs }: { jobs: JobRow[] }) {
   const toggle = (row: Selection["row"], stage?: string) => setSelected(isSel(row, stage) ? null : { row, stage });
   // Saved can run to hundreds, so it's cut off at the height of the tallest
   // other column (at least 8 rows, at most 20) rather than dwarfing the rest.
-  const tallest = Math.max(...stages.slice(1).map((s) => s.here.length), ...stages.map((s) => s.rejected.length + s.other.length));
+  const tallest = Math.max(...stages.slice(1).map((s) => s.here.length));
   const savedMax = PER_ROW * Math.min(20, Math.max(8, Math.ceil(tallest / PER_ROW)));
-  // Stage columns alternate with narrower gap columns; the last stage has no gap after it.
-  const columns = stages.map((_, i) => (i < stages.length - 1 ? "minmax(0, 2fr) minmax(44px, 0.8fr)" : "minmax(0, 2fr)")).join(" ");
 
   return (
     <div>
@@ -207,67 +226,68 @@ export function JobsFunnel({ jobs }: { jobs: JobRow[] }) {
           <Text type="supporting" color="secondary">{jobs.length} jobs</Text>
         </div>
         <Text as="p" type="supporting" color="secondary" className="mb-1.5">
-          Each dot is a job: under a stage if it&apos;s still active there, or between two stages if it ended after the first.
+          Each dot is a job. Above the line are the jobs still active at each stage; below it are the jobs that ended after that stage, by how they ended.
         </Text>
         <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
-          {(["here", "rejected", "other"] as const).map((f) => (
-            <span key={f} className="inline-flex items-center">
-              <Swatch color={FATES[f].color} />
-              <FateCount n={totals[f]} word={FATES[f].word} color={FATES[f].text} selected={isSel(f)} onClick={() => toggle(f)} label={`${totals[f]} ${FATES[f].word}`} />
-            </span>
+          {FATE_KEYS.map((f) => (
+            <Tooltip key={f} content={f === "here" ? null : EXIT_DEFINITIONS[f]}>
+              <span className="inline-flex items-center">
+                <Swatch fate={f} />
+                <FateCount n={totals[f]} word={FATES[f].word} color={FATES[f].text} selected={isSel(f)} onClick={() => toggle(f)} label={`${totals[f]} ${FATES[f].word}`} />
+              </span>
+            </Tooltip>
           ))}
         </div>
 
         <div className="overflow-x-auto">
-          <div className="grid min-w-[640px] items-end" style={{ gridTemplateColumns: columns, columnGap: 4 }}>
-            {/* Dots, each stack labelled at its top with what it counts. Gap stacks hold
-                ended dots above rejected ones, so their labels read in the same order. */}
+          <div className="grid min-w-[820px] items-end" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))`, columnGap: 12 }}>
+            {/* Above the line: each stage's active jobs, labelled at the top */}
             {stages.map((s, i) => (
-              <div key={s.stage} className="contents">
-                <StackColumn align={i === 0 ? "start" : "center"}>
-                  <FateCount stacked n={s.here.length} word={wordAt("here", i)} color={FATES.here.text} selected={isSel("here", s.stage)} onClick={() => toggle("here", s.stage)} label={`${s.here.length} active at ${s.label}`} />
-                  <DotStack groups={[{ fate: "here", jobs: s.here }]} max={i === 0 ? savedMax : PER_ROW * 20} />
-                </StackColumn>
-                {i < stages.length - 1 && (
-                  <StackColumn>
-                    {s.other.length > 0 && (
-                      <Tooltip content={endedBreakdown(s.other)}>
-                        <span>
-                          <FateCount stacked n={s.other.length} word={wordAt("other", i)} color={FATES.other.text} selected={isSel("other", s.stage)} onClick={() => toggle("other", s.stage)} label={`${s.other.length} ended after ${s.label}`} />
-                        </span>
-                      </Tooltip>
-                    )}
-                    <FateCount stacked n={s.rejected.length} word={wordAt("rejected", i)} color={FATES.rejected.text} selected={isSel("rejected", s.stage)} onClick={() => toggle("rejected", s.stage)} label={`${s.rejected.length} rejected after ${s.label}`} />
-                    <DotStack groups={[{ fate: "rejected", jobs: s.rejected }, { fate: "other", jobs: s.other }]} max={PER_ROW * 20} />
-                  </StackColumn>
-                )}
+              <div key={s.stage} className="flex flex-col items-start gap-1 self-end">
+                <FateCount stacked n={s.here.length} word={wordAt("here", i)} color={FATES.here.text} selected={isSel("here", s.stage)} onClick={() => toggle("here", s.stage)} label={`${s.here.length} active at ${s.label}`} />
+                <DotStack jobs={s.here} max={i === 0 ? savedMax : PER_ROW * 20} />
               </div>
             ))}
 
-            <div className="col-span-full mt-1.5 border-t border-border" />
+            {/* One line under each stage, broken between stages */}
+            {stages.map((s) => <div key={s.stage} className="mt-1.5 border-t border-[var(--color-border-strong)]" />)}
 
-            {/* Under the line, only stages: the name, and the share of all jobs that got this far */}
+            {/* Under the line: the stage name, and the share of all jobs that got this far */}
             {stages.map((s, i) => (
-              <div key={s.stage} className="contents">
-                {/* The first column hugs the left edge so its labels never clip there */}
-                <div className={`flex flex-col self-start pt-1.5 ${i === 0 ? "items-start text-left" : "items-center text-center"}`}>
-                  <Tooltip content={STATUS_DEFINITIONS[s.stage]}>
-                    <button
-                      type="button"
-                      onClick={() => toggle("reached", s.stage)}
-                      aria-pressed={isSel("reached", s.stage)}
-                      className={`rounded px-1 leading-tight transition ${isSel("reached", s.stage) ? "bg-muted" : "hover:bg-muted"}`}
-                    >
-                      <Text type="supporting" weight="semibold" display="block" className="whitespace-nowrap">{s.label}</Text>
-                    </button>
-                  </Tooltip>
-                  <Tooltip content={`${s.reached} of ${jobs.length} jobs got to ${s.label} or further.`}>
-                    <span className="whitespace-nowrap px-1 text-[11px] tabular-nums text-secondary">{shareOfJobs(s.reached, jobs.length)}{i === 0 && " of jobs"}</span>
-                  </Tooltip>
+              <div key={s.stage} className="-ml-1 flex flex-col items-start self-start pt-1.5 text-left">
+                <Tooltip content={STATUS_DEFINITIONS[s.stage]}>
+                  <button
+                    type="button"
+                    onClick={() => toggle("reached", s.stage)}
+                    aria-pressed={isSel("reached", s.stage)}
+                    className={`rounded px-1 leading-tight transition ${isSel("reached", s.stage) ? "bg-muted" : "hover:bg-muted"}`}
+                  >
+                    <Text type="supporting" weight="semibold" display="block" className="whitespace-nowrap">{s.label}</Text>
+                  </button>
+                </Tooltip>
+                <Tooltip content={`${s.reached} of ${jobs.length} jobs got to ${s.label} or further.`}>
+                  <span className="whitespace-nowrap px-1 text-[11px] tabular-nums text-secondary">{shareOfJobs(s.reached, jobs.length)}{i === 0 && " of jobs"}</span>
+                </Tooltip>
+              </div>
+            ))}
+
+            {/* Below the stage names: one band per way a job ended (rejected, withdrew,
+                lapsed), so each kind sits at the same height under every stage. A band's
+                height is set by its biggest strip; bands with no jobs are left out.
+                Every strip spells out its word, since two of the kinds share a grey. */}
+            {EXITS.filter((f) => totals[f] > 0).map((f, band) =>
+              stages.map((s) => (
+                <div key={`${f}:${s.stage}`} className={`-ml-1 self-start ${band === 0 ? "pt-3" : "pt-2"}`}>
+                  <ExitStrip fate={f} jobs={s[f]}>
+                    <Tooltip content={f === "rejected" ? null : statusBreakdown(s[f])}>
+                      <span>
+                        <FateCount n={s[f].length} word={FATES[f].word} color={FATES[f].text} selected={isSel(f, s.stage)} onClick={() => toggle(f, s.stage)} label={`${s[f].length} ${FATES[f].word} after ${s.label}`} />
+                      </span>
+                    </Tooltip>
+                  </ExitStrip>
                 </div>
-                {i < stages.length - 1 && <div />}
-              </div>
-            ))}
+              )),
+            )}
           </div>
         </div>
 
