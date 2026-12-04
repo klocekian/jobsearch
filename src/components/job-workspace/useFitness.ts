@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { apiSend, errorMessage } from "@/lib/api-client";
+import { ApiError, apiSend, errorMessage } from "@/lib/api-client";
 import { renderFitnessText } from "@/lib/fitness/render";
 import type { FitnessResult } from "@/lib/fitness/schema";
 import type { JobRow } from "@/lib/db/jobs";
@@ -27,6 +27,8 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
   const [running, setRunning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The last "with AI" run found no AI provider connected: invite the user to connect one.
+  const [needsAi, setNeedsAi] = useState(false);
   const [notesFlash, setNotesFlash] = useState(false);
   // Derived, not stored: the job row is the source of truth for a saved
   // report, so a re-fetch after saving updates this with no extra state.
@@ -43,6 +45,7 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
     if (!job || !job.posting_text.trim()) return;
     setRunning(true);
     setError(null);
+    setNeedsAi(false);
     setNotesFlash(false);
     try {
       // The route saves the run itself and returns the updated job.
@@ -57,7 +60,8 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
       if (data.job) setJob(data.job);
       else await refetchJob();
     } catch (err) {
-      setError(errorMessage(err, "Fitness check failed."));
+      if (err instanceof ApiError && err.code === "no_provider") setNeedsAi(true);
+      else setError(errorMessage(err, "Fitness check failed."));
     } finally {
       setRunning(false);
     }
@@ -90,7 +94,7 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
 
   return {
     saved, runAt, method,
-    running, saving, error, setError, notesFlash,
+    running, saving, error, setError, needsAi, notesFlash,
     run, addToNotes,
   };
 }

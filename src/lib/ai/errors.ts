@@ -26,7 +26,7 @@ export class AIError extends Error {
 /** Classify a provider's HTTP error. `detail` is its own explanation, kept for the cases that need it. */
 export function aiErrorFromStatus(provider: AIProviderId, status: number, detail: string): AIError {
   const name = AI_PROVIDERS[provider].name;
-  if (status === 401) return new AIError("auth", `${name} rejected the API key. Check it in Profile > AI.`, provider);
+  if (status === 401) return new AIError("auth", `${name} rejected the API key. Check it in Settings > AI & connectors.`, provider);
   if (status === 429) return new AIError("rate_limit", `${name} rate limit exceeded. Wait a moment and try again.`, provider);
   if (status >= 500) return new AIError("unavailable", `${name} is unavailable right now (${status}). Try again shortly.`, provider);
   return new AIError("rejected", `${name} API error (${status}): ${detail}`, provider);

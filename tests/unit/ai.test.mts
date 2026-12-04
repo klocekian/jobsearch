@@ -106,7 +106,7 @@ describe("gemini", () => {
     handler = () => json({ error: { message: "API key not valid" } }, 401);
     const err = await failure(ai.generateStructured(1, opts));
     assert.deepEqual([err.kind, ai.aiErrorStatus(err)], ["auth", 502]);
-    assert.match(err.message, /Profile > AI/);
+    assert.match(err.message, /Settings > AI & connectors/);
   });
 
   it("an answer of the wrong shape is bad_output", async () => {

@@ -111,7 +111,7 @@ export async function resolveAICredentials(userId: number | null): Promise<Resol
   }
   const server = mayUseServerAI(user?.email) ? await serverCredentials() : null;
   if (server) return server;
-  throw new AIError("no_provider", "No AI provider connected. Go to Profile > AI to connect Claude, Gemini, Grok, or Mistral.");
+  throw new AIError("no_provider", "No AI provider connected. Go to Settings > AI & connectors to connect Claude, Gemini, Grok, or Mistral.");
 }
 
 async function prepare<O extends GenerateTextOptions>(userId: number | null, options: O) {

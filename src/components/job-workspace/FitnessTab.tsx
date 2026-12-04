@@ -10,6 +10,7 @@ import { Banner } from "@/components/ui/Banner";
 import { Spinner } from "@/components/ui/Spinner";
 import { Badge } from "@/components/ui/Badge";
 import { WithAiToggle } from "./WithAiToggle";
+import { ConnectAiBanner } from "./ConnectAiBanner";
 import type { useFitness } from "./useFitness";
 
 interface FitnessTabProps {
@@ -37,7 +38,7 @@ function useMissingCandidateDocs(): string[] | null {
 
 /** Profile tab: how well the posting fits the candidate profile and gaps. */
 export function FitnessTab({ job, fitness, withAi, onWithAiChange, onEditProfile }: FitnessTabProps) {
-  const { saved, runAt, method, running, saving, error, notesFlash } = fitness;
+  const { saved, runAt, method, running, saving, error, needsAi, notesFlash } = fitness;
   const missingDocs = useMissingCandidateDocs();
 
   return (
@@ -78,6 +79,11 @@ export function FitnessTab({ job, fitness, withAi, onWithAiChange, onEditProfile
           </div>
         )}
 
+        {needsAi && (
+          <div className="mb-4">
+            <ConnectAiBanner />
+          </div>
+        )}
         {error && (
           <div className="mb-4">
             <Banner status="error" title={error} />
@@ -92,7 +98,7 @@ export function FitnessTab({ job, fitness, withAi, onWithAiChange, onEditProfile
           </div>
         )}
 
-        {!running && !saved && !error && (
+        {!running && !saved && !error && !needsAi && (
           <Banner
             status="info"
             title={job.posting_text.trim()

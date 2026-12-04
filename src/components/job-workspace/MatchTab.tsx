@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Banner } from "@/components/ui/Banner";
 import { ResumePicker } from "./ResumePicker";
 import { WithAiToggle } from "./WithAiToggle";
+import { ConnectAiBanner } from "./ConnectAiBanner";
 import type { useMatchAnalysis } from "./useMatchAnalysis";
 
 interface MatchTabProps {
@@ -21,6 +22,8 @@ interface MatchTabProps {
   withAi: boolean;
   onWithAiChange: (value: boolean) => void;
   analyzing: boolean;
+  /** The last "with AI" run found no AI provider connected. */
+  needsAi: boolean;
   onAnalyze: () => void;
   /** Open the picked resume in Tools to tailor it. */
   onEdit: () => void;
@@ -29,7 +32,7 @@ interface MatchTabProps {
 /** Resume tab: the ATS match report for the picked resume. */
 export function MatchTab({
   job, match, aiDetection, resumes, resumeText, onPickResume, onResumeAdded,
-  withAi, onWithAiChange, analyzing, onAnalyze, onEdit,
+  withAi, onWithAiChange, analyzing, needsAi, onAnalyze, onEdit,
 }: MatchTabProps) {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const { analyzed } = match;
@@ -67,6 +70,7 @@ export function MatchTab({
       </div>
 
       {uploadError && <Banner status="error" title={uploadError} />}
+      {needsAi && <ConnectAiBanner />}
 
       {analyzed ? (
         <MatchReportView

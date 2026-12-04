@@ -256,6 +256,7 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
             withAi={withAi}
             onWithAiChange={setWithAi}
             analyzing={analyzing}
+            needsAi={fitness.needsAi}
             onAnalyze={() => (withAi ? runUnifiedAnalysis() : runAnalysis())}
             onEdit={() => openTool("resume")}
           />
