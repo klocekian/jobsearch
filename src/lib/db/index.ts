@@ -37,6 +37,8 @@ const ADDED_COLUMNS: [table: string, column: string, definition: string, backfil
   ["jobs", "fitness_run_at", "TEXT"],
   ["jobs", "match_resume_name", "TEXT"],
   ["jobs", "activity_summary", "TEXT"],
+  // NULL until looked up; '' when the lookup found no website. See lib/company-domain.ts.
+  ["jobs", "company_domain", "TEXT"],
   // Before this flag, a closed job remembering its previous status was taken to be an unconfirmed auto-closure.
   ["jobs", "auto_closed", "INTEGER NOT NULL DEFAULT 0", "UPDATE jobs SET auto_closed = 1 WHERE status = 'closed' AND previous_status IS NOT NULL AND previous_status != ''"],
   ["users", "mcp_oauth_epoch", "INTEGER NOT NULL DEFAULT 0"],
@@ -121,6 +123,7 @@ async function initializeDb(client: Client): Promise<Client> {
       fitness_run_at TEXT,
       match_resume_name TEXT,
       activity_summary TEXT,
+      company_domain TEXT,
       created_at    TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at    TEXT NOT NULL DEFAULT (datetime('now')),
       applied_at    TEXT
@@ -183,6 +186,15 @@ async function initializeDb(client: Client): Promise<Client> {
       label         TEXT NOT NULL DEFAULT '',
       created_at    TEXT NOT NULL DEFAULT (datetime('now')),
       last_used_at  TEXT
+    );
+
+    -- Company icons, shared by every user: they're public. A NULL image means
+    -- the icon service had none for the domain when it was last asked.
+    CREATE TABLE IF NOT EXISTS company_logos (
+      domain        TEXT PRIMARY KEY,
+      image         BLOB,
+      content_type  TEXT,
+      fetched_at    TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS rate_limits (

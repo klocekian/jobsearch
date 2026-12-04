@@ -14,9 +14,9 @@ import type { Draft } from "./useDraft";
 import type { useJobStepper } from "./useJobStepper";
 import styles from "./job.module.css";
 
-export type HeaderFields = Pick<JobRow, "title" | "company" | "location" | "salary_text" | "url">;
+export type HeaderFields = Pick<JobRow, "title" | "company" | "location" | "salary_text" | "url"> & { company_domain: string };
 
-export const EMPTY_HEADER: HeaderFields = { title: "", company: "", location: "", salary_text: "", url: "" };
+export const EMPTY_HEADER: HeaderFields = { title: "", company: "", location: "", salary_text: "", url: "", company_domain: "" };
 
 interface JobHeaderProps {
   job: JobRow;
@@ -72,7 +72,7 @@ export function JobHeader({ job, draft, stepper, onSave, onStatusChange, onDelet
               variant="secondary"
               size="sm"
               icon={<Icon name="pencil" size={13} />}
-              onClick={() => draft.open({ title: job.title, company: job.company, location: job.location, salary_text: job.salary_text, url: job.url })}
+              onClick={() => draft.open({ title: job.title, company: job.company, location: job.location, salary_text: job.salary_text, url: job.url, company_domain: job.company_domain ?? "" })}
             />
           )}
           <Button label="Delete" tooltip="Delete job" variant="ghost" size="sm" isIconOnly icon={<Icon name="trash" size={15} />} onClick={onDelete} />
@@ -83,9 +83,10 @@ export function JobHeader({ job, draft, stepper, onSave, onStatusChange, onDelet
         <form className={styles.editForm} onSubmit={(e) => { e.preventDefault(); onSave(); }}>
           <TextInput label="Job title" value={fields.title} onChange={setField("title")} size="sm" className={styles.wide} />
           <TextInput label="Company" value={fields.company} onChange={setField("company")} size="sm" />
+          <TextInput label="Company website" value={fields.company_domain} onChange={setField("company_domain")} placeholder="example.com" size="sm" />
           <TextInput label="Location" value={fields.location} onChange={setField("location")} size="sm" />
           <TextInput label="Salary" value={fields.salary_text} onChange={setField("salary_text")} size="sm" />
-          <TextInput label="URL" value={fields.url} onChange={setField("url")} size="sm" />
+          <TextInput label="URL" value={fields.url} onChange={setField("url")} size="sm" className={styles.wide} />
           <div className={styles.editActions}>
             <Button label="Cancel" variant="secondary" size="sm" onClick={draft.close} />
             <Button label="Save" variant="primary" size="sm" type="submit" />

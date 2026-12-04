@@ -15,6 +15,7 @@ import { useStoredValue } from "@/hooks/useStoredValue";
 import { SortButton, nextSort, sortRows, type Sort, type SortDirection } from "@/components/ui/Table";
 import { onRovingKeyDown } from "@/components/ui/rovingKeys";
 import { PrepareSpace } from "./PrepareSpace";
+import { CompanyLogo } from "./CompanyLogo";
 import styles from "./search.module.css";
 
 const labels = { explore: "Explore", prepare: "Prepare", applications: "Applications" };
@@ -135,7 +136,7 @@ export function SearchHome({ jobs, phase, onJobChange, error, retry, initialFilt
             </tr></thead>
             <tbody data-job-list>{visible.map((job) => <tr key={job.id} data-job-row={job.id} data-selected={selected?.id === job.id}>
               <td><Tooltip content={job.is_starred ? "Remove from shortlist" : "Add to shortlist"}><button className={styles.star} aria-label={`${job.is_starred ? "Remove" : "Add"} ${job.company} ${job.title} ${job.is_starred ? "from" : "to"} shortlist`} aria-pressed={!!job.is_starred} onClick={() => void toggleShortlist(job)} disabled={pending !== null}><Icon name="star" size={17} fill={job.is_starred ? "currentColor" : "none"} /></button></Tooltip></td>
-              <td><button data-preview className={styles.roleButton} onClick={() => setSelectedId(job.id)} aria-pressed={selected?.id === job.id} aria-label={`Preview ${job.company} ${job.title}`}><span className={styles.companyLogo} aria-hidden="true">{(job.company || "?").slice(0, 2).toUpperCase()}</span><span><strong>{job.title || "Untitled role"}</strong><small>{job.company || "Company not added"}</small></span></button></td>
+              <td><button data-preview className={styles.roleButton} onClick={() => setSelectedId(job.id)} aria-pressed={selected?.id === job.id} aria-label={`Preview ${job.company} ${job.title}`}><CompanyLogo job={job} /><span><strong>{job.title || "Untitled role"}</strong><small>{job.company || "Company not added"}</small></span></button></td>
               <td className={styles.locationColumn}><span>{job.location || "—"}</span><small>{job.remote_type && job.remote_type !== "unknown" ? job.remote_type : ""}</small></td>
               <td className={styles.salaryColumn}>{formatSalary(job) || "—"}</td>
               <td>{job.fitness_score != null ? <ScoreStrip value={job.fitness_score} max={10} /> : <span className={styles.subtle}>—</span>}</td>
@@ -169,7 +170,7 @@ function JobInspector({ job }: { job: JobRow }) {
   return <aside className={styles.inspector} aria-label="Job preview">
     <div className={styles.inspectorHeading}><span>JOB PREVIEW</span><Tooltip content="Open job workspace"><Link href={`/jobs/${job.id}`} aria-label="Open job workspace"><Icon name="arrow-up-right" size={17} /></Link></Tooltip></div>
     <div className={styles.inspectorBody}>
-      <span className={styles.companyLogo} aria-hidden="true">{job.company.slice(0, 2).toUpperCase()}</span>
+      <CompanyLogo job={job} />
       <h2>{job.title}</h2><p className={styles.inspectorCompany}>{job.company}{job.location ? ` · ${job.location}` : ""}</p>
       <div className={styles.inspectorActions}><Link className={styles.button} href={`/jobs/${job.id}?view=prepare`}>Prepare application <Icon name="arrow-right" size={14} /></Link><Link className={styles.secondaryButton} href={`/jobs/${job.id}`}>Evaluate fit</Link></div>
       <dl className={styles.jobProperties}><div><dt>Status</dt><dd>{statusLabel(job.status)}</dd></div><div><dt>Compensation</dt><dd>{formatSalary(job) || "Not listed"}</dd></div><div><dt>Saved</dt><dd>{formatDate(job.created_at)}</dd></div><div><dt>Resume match</dt><dd>{job.match_score != null ? <ScoreStrip value={job.match_score} max={100} /> : "Not analyzed"}</dd></div></dl>
@@ -191,7 +192,7 @@ function ApplicationList({ jobs }: { jobs: JobRow[] }) {
     return <section key={group.id} className={styles.boardColumn}>
       <div className={styles.groupHeading}><span className={styles.stageDot} data-stage={group.id} /><h2>{group.title}</h2><span>{rows.length}</span></div>
       <div className={styles.boardCards}>{rows.map((job) => <article key={job.id} className={styles.applicationCard}>
-        <div className={styles.applicationCompany}><span className={styles.companyLogo} aria-hidden="true">{job.company.slice(0, 2).toUpperCase()}</span>{job.company}</div>
+        <div className={styles.applicationCompany}><CompanyLogo job={job} />{job.company}</div>
         <Link className={styles.applicationTitle} href={`/jobs/${job.id}?view=${group.id === "preparing" ? "prepare" : "application"}`}>{job.title || "Untitled role"}</Link>
         <p className={styles.subtle}>{job.location || "Location not specified"}</p>
         <div className={styles.cardBottom}><StatusTag status={job.status} /><span>{job.applied_at ? formatDate(job.applied_at) : ""}</span></div>
