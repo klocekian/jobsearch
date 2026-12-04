@@ -125,12 +125,36 @@ function isBoilerplateOrOrganizational(line: string): boolean {
   );
 }
 
+const BULLET = /^[-*•–—\d.)\]]\s*(.+)$/;
+
+/**
+ * A posting's section heading ("What You'll Bring", "Why you should join Acme", "## Requirements:")
+ * rather than a requirement: not a bullet, a few words, and not ending like a sentence.
+ * Returns the heading text, or null for ordinary lines.
+ */
+function headingText(line: string): string | null {
+  if (/^[-*•–—]\s/.test(line)) return null;
+  const text = line.replace(/^#+\s*/, "").replace(/[:：]\s*$/, "").trim();
+  if (!text || text.length > 70 || text.split(/\s+/).length > 8) return null;
+  if (/[.;!?,]$/.test(text)) return null;
+  return text;
+}
+
+// Headings that end the requirement sections: company pitch, benefits, legal.
+const OTHER_SECTION =
+  /\b(benefits|about us|perks|compensation|pay transparency|about the company|who we are|what we offer|our (values|mission|culture|team|story)|diversity|equal opportunity|eeo|legal|notice|privacy|working at|life at|why (you should )?(join|work)|join (us|our)|why [a-z]+\??$)/i;
+const PREFERRED_SECTION = /\b(preferred|bonus|nice[- ]to[- ]have|plus|additional qualifications|extra credit)\b/i;
+const MINIMUM_SECTION =
+  /\b(minimum|basic|required|must[- ]have|what you need|qualifications|requirements|who you are|in this role|what you('|’)?ll do|responsibilities|what you('|’)?ll bring|what you bring|you bring|you have|you('|’)?ll have|about you|your experience|skills)\b/i;
+
 function extractRequirementLines(posting: string): { minimums: string[]; preferred: string[] } {
   const lines = posting.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const minimums: string[] = [];
   const preferred: string[] = [];
 
-  let currentSection: "unknown" | "min" | "pref" = "unknown";
+  // "unknown" is before any recognised heading; "other" is a section that isn't about
+  // requirements (company pitch, benefits), whose bullets are skipped.
+  let currentSection: "unknown" | "other" | "min" | "pref" = "unknown";
 
   for (const line of lines) {
     const lower = line.toLowerCase();
@@ -148,26 +172,19 @@ function extractRequirementLines(posting: string): { minimums: string[]; preferr
       break;
     }
 
-    // Detect section headers
-    if (
-      /(benefits|about us|perks|compensation|pay transparency|about the company|who we are|what we offer|our values|diversity|equal opportunity|eeo|legal|notice|privacy|working at)/i.test(
-        lower
-      )
-    ) {
-      currentSection = "unknown";
-      continue;
-    }
-    if (/(minimum|basic|required|must have|what you need|qualifications|requirements|who you are|in this role|what you'll do|responsibilities)/i.test(lower) && !lower.includes("preferred")) {
-      currentSection = "min";
-      continue;
-    }
-    if (/(preferred|bonus|nice to have|plus|additional qualifications)/i.test(lower)) {
-      currentSection = "pref";
+    // Section headings switch the section and are never requirements themselves. Only
+    // heading-shaped lines are read this way, so a bullet that mentions "requirements"
+    // or "plus" stays a requirement.
+    const heading = headingText(line);
+    if (heading !== null) {
+      if (OTHER_SECTION.test(heading)) currentSection = "other";
+      else if (PREFERRED_SECTION.test(heading)) currentSection = "pref";
+      else if (MINIMUM_SECTION.test(heading)) currentSection = "min";
       continue;
     }
 
     // Capture bullet points or numbered items
-    const bulletMatch = line.match(/^[-*•–—\d.)\]]\s*(.+)$/);
+    const bulletMatch = line.match(BULLET);
     const content = (bulletMatch ? bulletMatch[1] : line).trim();
 
     if (isBoilerplateOrOrganizational(content)) {
@@ -179,7 +196,7 @@ function extractRequirementLines(posting: string): { minimums: string[]; preferr
         minimums.push(content);
       } else if (currentSection === "pref") {
         preferred.push(content);
-      } else if (bulletMatch && minimums.length < 8) {
+      } else if (currentSection === "unknown" && bulletMatch && minimums.length < 8) {
         minimums.push(content);
       }
     }
@@ -199,16 +216,47 @@ function extractRequirementLines(posting: string): { minimums: string[]; preferr
   return { minimums, preferred };
 }
 
+// Words that say nothing about a skill: English function words, and words every posting
+// and every profile use. Matching on them made every requirement look like a known gap,
+// because any gaps document contains "the", "for" and "and".
+const STOPWORDS = new Set(
+  (
+    "the and for are but not you your yours our ours who whom whose what which this that these those " +
+    "with within without from into onto upon over under about above below across through throughout " +
+    "between among during before after while where when how why all any both each few more most other " +
+    "some such only own same than too very can will would should could may might must shall has have had " +
+    "having was were been being does did doing its it's they them their there here then also just per via " +
+    "etc able ability abilities including include includes using use used well new one two three four five " +
+    "plus strong proven solid deep excellent great good demonstrated working work works worked role roles " +
+    "team teams experience experiences experienced year years skill skills knowledge understanding " +
+    "familiarity related relevant across like least ideally preferred required requirement requirements " +
+    "minimum qualifications responsibilities candidate candidates someone people help get make based way ways"
+  ).split(/\s+/),
+);
+
 function tokenize(text: string): Set<string> {
   const clean = text.toLowerCase().replace(/[^a-z0-9+#.\s]/g, " ");
-  return new Set(clean.split(/\s+/).filter((w) => w.length > 2));
+  const words = clean
+    .split(/\s+/)
+    .map((w) => w.replace(/^\.+|\.+$/g, ""))
+    .filter((w) => w.length > 2 && !STOPWORDS.has(w));
+  return new Set(words);
+}
+
+/** The gap-document line sharing the most meaningful words with a requirement, and those words. */
+function closestGap(reqTokens: string[], gapLines: Set<string>[]): string[] {
+  let best: string[] = [];
+  for (const line of gapLines) {
+    const shared = reqTokens.filter((t) => line.has(t));
+    if (shared.length > best.length) best = shared;
+  }
+  return best;
 }
 
 export function evaluateFitnessDeterministic(input: DeterministicFitnessInput): FitnessResult {
   const { company, title, posting, profile, gaps: candidateGaps, resumeText = "" } = input;
 
   const corpusTokens = tokenize(`${profile} ${resumeText}`);
-  const gapTokens = tokenize(candidateGaps);
 
   const { minimums, preferred } = extractRequirementLines(posting);
 
@@ -217,6 +265,9 @@ export function evaluateFitnessDeterministic(input: DeterministicFitnessInput): 
   let hardStopReason = "";
 
   const gapLines = candidateGaps.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 5);
+  // Each gap is matched on its own line: words scattered across the whole document
+  // don't add up to a gap.
+  const gapLineTokens = gapLines.filter((l) => headingText(l) === null).map(tokenize);
   for (const g of gapLines) {
     if (/hard stop|dealbreaker|non-negotiable|no clearance|will not relocate/i.test(g)) {
       const gToks = Array.from(tokenize(g));
@@ -252,9 +303,10 @@ export function evaluateFitnessDeterministic(input: DeterministicFitnessInput): 
     const matches = reqTokens.filter((t) => corpusTokens.has(t));
     const overlapRatio = matches.length / reqTokens.length;
 
-    // Check overlap with gaps
-    const gapMatches = reqTokens.filter((t) => gapTokens.has(t));
-    const isKnownGap = gapMatches.length >= 2 || (reqTokens.length <= 3 && gapMatches.length >= 1);
+    // A known gap is one line of the gaps document that shares at least two meaningful
+    // words with the requirement (one, if the requirement has only one).
+    const gapMatches = closestGap(reqTokens, gapLineTokens);
+    const isKnownGap = gapMatches.length >= Math.min(2, reqTokens.length);
 
     const isDispositional = /(passion|curiosity|collaborative|team player|energetic|empathy|drive)/i.test(req);
     const kind = isDispositional ? "dispositional" : "objective";
