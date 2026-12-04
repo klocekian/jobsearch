@@ -19,11 +19,12 @@ import { Tooltip } from "@/components/ui/Tooltip";
 const FATES = {
   here: { word: "active", color: "var(--color-text-strong)", text: "var(--color-text-primary)", hollow: false },
   rejected: { word: "rejected", color: STATUS_DOT_COLORS.rejected, text: STATUS_TEXT_COLORS.rejected, hollow: false },
+  declined: { word: "declined", color: "light-dark(#7c8db5, #93a3c8)", text: "light-dark(#46557a, #b3c0e0)", hollow: false },
   withdrew: { word: "withdrew", color: "light-dark(#8f8f8f, #9a9a9a)", text: "var(--color-text-secondary)", hollow: false },
   lapsed: { word: "lapsed", color: "light-dark(#a8a8a8, #7a7a7a)", text: "var(--color-text-secondary)", hollow: true },
 } as const;
 type Fate = keyof typeof FATES;
-const EXITS = ["rejected", "withdrew", "lapsed"] as const;
+const EXITS = ["rejected", "declined", "withdrew", "lapsed"] as const;
 type Exit = (typeof EXITS)[number];
 
 /** A selection: everyone who reached a stage, or one fate at or after a stage (all stages when `stage` is unset). */
@@ -112,7 +113,7 @@ function shareOfJobs(n: number, total: number): string {
   return pct === 0 ? "<1%" : `${pct}%`;
 }
 
-/** Hover text for a withdrew or lapsed count: how many of each closing status, e.g. "2 Withdrawn, 1 Declined". */
+/** Hover text for a withdrew or lapsed count: how many of each closing status, e.g. "2 Withdrawn, 1 Abandoned". */
 function statusBreakdown(jobs: JobRow[]): string {
   const counts = new Map<string, number>();
   for (const j of jobs) counts.set(j.status, (counts.get(j.status) ?? 0) + 1);
@@ -180,6 +181,7 @@ export function JobsFunnel({ jobs }: { jobs: JobRow[] }) {
       reached: jobs.filter((j) => reachedStage(j, stage)).length,
       here: jobs.filter((j) => j.status === stage),
       rejected: stopped.filter((j) => exitKind(j.status) === "rejected"),
+      declined: stopped.filter((j) => exitKind(j.status) === "declined"),
       withdrew: stopped.filter((j) => exitKind(j.status) === "withdrew"),
       lapsed: stopped.filter((j) => exitKind(j.status) === "lapsed"),
     };
@@ -271,15 +273,15 @@ export function JobsFunnel({ jobs }: { jobs: JobRow[] }) {
               </div>
             ))}
 
-            {/* Below the stage names: one band per way a job ended (rejected, withdrew,
-                lapsed), so each kind sits at the same height under every stage. A band's
+            {/* Below the stage names: one band per way a job ended (rejected, declined,
+                withdrew, lapsed), so each kind sits at the same height under every stage. A band's
                 height is set by its biggest strip; bands with no jobs are left out.
                 Every strip spells out its word, since two of the kinds share a grey. */}
             {EXITS.filter((f) => totals[f] > 0).map((f, band) =>
               stages.map((s) => (
                 <div key={`${f}:${s.stage}`} className={`-ml-1 self-start ${band === 0 ? "pt-3" : "pt-2"}`}>
                   <ExitStrip fate={f} jobs={s[f]}>
-                    <Tooltip content={f === "rejected" ? null : statusBreakdown(s[f])}>
+                    <Tooltip content={f === "withdrew" || f === "lapsed" ? statusBreakdown(s[f]) : null}>
                       <span>
                         <FateCount n={s[f].length} word={FATES[f].word} color={FATES[f].text} selected={isSel(f, s.stage)} onClick={() => toggle(f, s.stage)} label={`${s[f].length} ${FATES[f].word} after ${s.label}`} />
                       </span>
