@@ -73,8 +73,12 @@ function Swatch({ color }: { color: string }) {
   return <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ backgroundColor: color }} />;
 }
 
-/** A clickable count, e.g. "29 rejected", in its fate's color. Stacked puts the word under the number, for the narrow gap columns. */
-function FateCount({ n, word, color, selected, onClick, label, stacked }: { n: number; word: string; color: string; selected: boolean; onClick: () => void; label: string; stacked?: boolean }) {
+/**
+ * A clickable count, e.g. "29 rejected", in its fate's color. Stacked puts the
+ * word under the number; without `word` only the number shows, its color
+ * carrying the meaning once the first count of that kind has said it.
+ */
+function FateCount({ n, word, color, selected, onClick, label, stacked }: { n: number; word?: string; color: string; selected: boolean; onClick: () => void; label: string; stacked?: boolean }) {
   if (n === 0) return null;
   return (
     <button
@@ -86,8 +90,8 @@ function FateCount({ n, word, color, selected, onClick, label, stacked }: { n: n
       style={selected ? undefined : { color }}
     >
       {stacked
-        ? <><span className="block font-semibold">{n}</span><span className="block text-[11px]">{word}</span></>
-        : <><span className="font-semibold">{n}</span> {word}</>}
+        ? <><span className="block font-semibold">{n}</span>{word && <span className="block text-[11px]">{word}</span>}</>
+        : <><span className="font-semibold">{n}</span>{word && ` ${word}`}</>}
     </button>
   );
 }
@@ -106,17 +110,26 @@ function endedBreakdown(jobs: JobRow[]): string {
   return [...counts].sort((a, b) => b[1] - a[1]).map(([status, n]) => `${n} ${statusLabel(status)}`).join(", ");
 }
 
+/** One column of the chart above the line: its count labels, then its dots, sitting on the line. */
+function StackColumn({ align = "center", children }: { align?: "start" | "center"; children: React.ReactNode }) {
+  return (
+    <div className={`flex flex-col gap-1 self-end ${align === "start" ? "items-start justify-self-start" : "items-center justify-self-center text-center"}`}>
+      {children}
+    </div>
+  );
+}
+
 // Dots stack in rows of five, so they count like tally marks.
 const PER_ROW = 5;
 
 /** A column of job dots, filled from the bottom. Past `max` it shows the newest and says how many more. */
-function DotStack({ groups, max, align = "center" }: { groups: { fate: Fate; jobs: JobRow[] }[]; max: number; align?: "start" | "center" }) {
+function DotStack({ groups, max }: { groups: { fate: Fate; jobs: JobRow[] }[]; max: number }) {
   const all = groups.flatMap((g) => [...g.jobs].sort((x, y) => y.created_at.localeCompare(x.created_at)).map((job) => ({ job, color: FATES[g.fate].color })));
   const shown = all.slice(0, max);
   const rows: (typeof shown)[] = [];
   for (let i = 0; i < shown.length; i += PER_ROW) rows.push(shown.slice(i, i + PER_ROW));
   return (
-    <div className={`flex flex-col-reverse items-start gap-[2px] self-end ${align === "start" ? "justify-self-start" : "justify-self-center"}`} style={{ width: PER_ROW * 9 - 2 }}>
+    <div className="flex flex-col-reverse items-start gap-[2px]" style={{ width: PER_ROW * 9 - 2 }}>
       {rows.map((row, r) => (
         <div key={r} className="flex gap-[2px]">
           {row.map(({ job, color }) => (
@@ -145,6 +158,13 @@ export function JobsFunnel({ jobs }: { jobs: JobRow[] }) {
       other: stopped.filter((j) => j.status !== "rejected"),
     };
   });
+  // Only the first stack of each kind spells out its word; after that the color says it.
+  const firstStack = {
+    here: stages.findIndex((s) => s.here.length > 0),
+    rejected: stages.findIndex((s) => s.rejected.length > 0),
+    other: stages.findIndex((s) => s.other.length > 0),
+  };
+  const wordAt = (fate: Fate, i: number) => (firstStack[fate] === i ? FATES[fate].word : undefined);
   const totals = { here: 0, rejected: 0, other: 0 };
   for (const s of stages) for (const f of ["here", "rejected", "other"] as const) totals[f] += s[f].length;
 
@@ -200,17 +220,33 @@ export function JobsFunnel({ jobs }: { jobs: JobRow[] }) {
 
         <div className="overflow-x-auto">
           <div className="grid min-w-[640px] items-end" style={{ gridTemplateColumns: columns, columnGap: 4 }}>
-            {/* Dots */}
+            {/* Dots, each stack labelled at its top with what it counts. Gap stacks hold
+                ended dots above rejected ones, so their labels read in the same order. */}
             {stages.map((s, i) => (
               <div key={s.stage} className="contents">
-                <DotStack groups={[{ fate: "here", jobs: s.here }]} max={i === 0 ? savedMax : PER_ROW * 20} align={i === 0 ? "start" : "center"} />
-                {i < stages.length - 1 && <DotStack groups={[{ fate: "rejected", jobs: s.rejected }, { fate: "other", jobs: s.other }]} max={PER_ROW * 20} />}
+                <StackColumn align={i === 0 ? "start" : "center"}>
+                  <FateCount stacked n={s.here.length} word={wordAt("here", i)} color={FATES.here.text} selected={isSel("here", s.stage)} onClick={() => toggle("here", s.stage)} label={`${s.here.length} active at ${s.label}`} />
+                  <DotStack groups={[{ fate: "here", jobs: s.here }]} max={i === 0 ? savedMax : PER_ROW * 20} />
+                </StackColumn>
+                {i < stages.length - 1 && (
+                  <StackColumn>
+                    {s.other.length > 0 && (
+                      <Tooltip content={endedBreakdown(s.other)}>
+                        <span>
+                          <FateCount stacked n={s.other.length} word={wordAt("other", i)} color={FATES.other.text} selected={isSel("other", s.stage)} onClick={() => toggle("other", s.stage)} label={`${s.other.length} ended after ${s.label}`} />
+                        </span>
+                      </Tooltip>
+                    )}
+                    <FateCount stacked n={s.rejected.length} word={wordAt("rejected", i)} color={FATES.rejected.text} selected={isSel("rejected", s.stage)} onClick={() => toggle("rejected", s.stage)} label={`${s.rejected.length} rejected after ${s.label}`} />
+                    <DotStack groups={[{ fate: "rejected", jobs: s.rejected }, { fate: "other", jobs: s.other }]} max={PER_ROW * 20} />
+                  </StackColumn>
+                )}
               </div>
             ))}
 
             <div className="col-span-full mt-1.5 border-t border-border" />
 
-            {/* Labels: stage name, how many are there now, and the share of all jobs that got this far; gap counts */}
+            {/* Under the line, only stages: the name, and the share of all jobs that got this far */}
             {stages.map((s, i) => (
               <div key={s.stage} className="contents">
                 {/* The first column hugs the left edge so its labels never clip there */}
@@ -225,23 +261,11 @@ export function JobsFunnel({ jobs }: { jobs: JobRow[] }) {
                       <Text type="supporting" weight="semibold" display="block" className="whitespace-nowrap">{s.label}</Text>
                     </button>
                   </Tooltip>
-                  <FateCount n={s.here.length} word={FATES.here.word} color={FATES.here.text} selected={isSel("here", s.stage)} onClick={() => toggle("here", s.stage)} label={`${s.here.length} active at ${s.label}`} />
                   <Tooltip content={`${s.reached} of ${jobs.length} jobs got to ${s.label} or further.`}>
-                    <span className="whitespace-nowrap text-[11px] tabular-nums text-secondary">{shareOfJobs(s.reached, jobs.length)}</span>
+                    <span className="whitespace-nowrap px-1 text-[11px] tabular-nums text-secondary">{shareOfJobs(s.reached, jobs.length)}{i === 0 && " of jobs"}</span>
                   </Tooltip>
                 </div>
-                {i < stages.length - 1 && (
-                  <div className="flex flex-col items-center self-start pt-1.5 text-center">
-                    <FateCount stacked n={s.rejected.length} word={FATES.rejected.word} color={FATES.rejected.text} selected={isSel("rejected", s.stage)} onClick={() => toggle("rejected", s.stage)} label={`${s.rejected.length} rejected after ${s.label}`} />
-                    {s.other.length > 0 && (
-                      <Tooltip content={endedBreakdown(s.other)}>
-                        <span>
-                          <FateCount stacked n={s.other.length} word={FATES.other.word} color={FATES.other.text} selected={isSel("other", s.stage)} onClick={() => toggle("other", s.stage)} label={`${s.other.length} ended after ${s.label}`} />
-                        </span>
-                      </Tooltip>
-                    )}
-                  </div>
-                )}
+                {i < stages.length - 1 && <div />}
               </div>
             ))}
           </div>
