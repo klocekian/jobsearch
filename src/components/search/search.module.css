@@ -74,8 +74,7 @@
 .roleButton strong { display: block; font-size: 12px; font-weight: 550; line-height: 1.45; }
 .roleButton small { color: var(--muted) !important; font-size: 10px; }
 .companyLogo { position: relative; overflow: hidden; display: grid; place-items: center; width: 29px; height: 29px; flex-shrink: 0; background: var(--color-background-muted); border: 1px solid var(--line); border-radius: 6px; font-size: 10px; color: var(--color-text-body); font-weight: 600; }
-/* Icons are drawn for a light background, so they keep one in dark mode too. */
-.companyLogo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #fff; opacity: 0; }
+.companyLogo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; }
 .companyLogo img[data-loaded="true"] { opacity: 1; }
 .star { border: 0; background: none; font-size: 18px !important; color: var(--muted); padding: 3px; line-height: 1; }
 .star[aria-pressed="true"] { color: var(--color-star); }
@@ -116,6 +115,10 @@
 .applicationCard { background: var(--color-background-surface); border: 1px solid var(--line); border-radius: 6px; padding: 15px 14px 0; }
 .applicationCompany { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 11px; margin-bottom: 12px; }
 .applicationCompany .companyLogo { width: 23px; height: 23px; font-size: 8px; border-radius: 5px; }
+/* A loaded logo drops the tile, its background and the initials. Declared after the size variants so it wins in each. */
+.companyLogo[data-logo="true"] { background: none; border-color: transparent; color: transparent; }
+/* Icons are drawn for a light page; dark glyphs (Apple, OpenAI) need a light plate to stay visible. */
+:global([data-theme="dark"]) .companyLogo[data-logo="true"] { background: #fff; }
 .applicationTitle { font-size: 12px; font-weight: 550; line-height: 1.6; }
 .applicationTitle:hover { text-decoration: underline; }
 .cardBottom { display: flex; align-items: center; justify-content: space-between; font-size: 10px; color: var(--muted); margin: 16px 0; gap: 8px; }
