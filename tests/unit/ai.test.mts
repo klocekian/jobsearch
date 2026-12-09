@@ -246,3 +246,18 @@ describe("claude (SDK)", () => {
     assert.equal((await failure(ai.streamText(2, { prompt: "x" }))).kind, "rate_limit");
   });
 });
+
+describe("disconnecting Claude", () => {
+  it("also forgets a Claude key kept on the user, so it stops showing as connected", async () => {
+    const db = await getDb();
+    await db.execute("INSERT OR IGNORE INTO users (id, email, name, anthropic_token) VALUES (9, 'i@t', 'I', 'sk-ant-old')");
+    await upsertUserAIProvider({ userId: 9, provider: "claude", apiKey: "sk-ant-new", isActive: true });
+    await upsertUserAIProvider({ userId: 9, provider: "gemini", apiKey: "g-key", isActive: false });
+    const { deleteUserAIProvider } = await import("@/lib/db/ai-providers");
+    const { getUserById } = await import("@/lib/db/users");
+    await deleteUserAIProvider(9, "claude");
+    const user = await getUserById(9);
+    const left = await ai.listUserAIProviders(user!);
+    assert.deepEqual(left.map((p) => [p.provider, p.is_active]), [["gemini", 1]]);
+  });
+});
