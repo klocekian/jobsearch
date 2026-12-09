@@ -38,7 +38,7 @@ function useMissingCandidateDocs(): string[] | null {
 
 /** Profile tab: how well the posting fits the candidate profile and gaps. */
 export function FitnessTab({ job, fitness, withAi, onWithAiChange, onEditProfile }: FitnessTabProps) {
-  const { saved, runAt, method, running, saving, error, needsAi, notesFlash } = fitness;
+  const { saved, runAt, method, running, saving, error, needsAi, keyFailed, notesFlash } = fitness;
   const missingDocs = useMissingCandidateDocs();
 
   return (
@@ -86,7 +86,11 @@ export function FitnessTab({ job, fitness, withAi, onWithAiChange, onEditProfile
         )}
         {error && (
           <div className="mb-4">
-            <Banner status="error" title={error} />
+            <Banner
+              status="error"
+              title={error}
+              endContent={keyFailed ? <Button label="AI settings" variant="secondary" size="sm" href="/profile?tab=ai" /> : undefined}
+            />
           </div>
         )}
         {running && (

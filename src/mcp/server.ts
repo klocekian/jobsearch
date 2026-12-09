@@ -2,10 +2,13 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Implementation } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { listJobs, getJob, updateJob, deleteJob, type JobRow } from "@/lib/db/jobs";
-import { listResumes, createResume, addResumeTag, type ResumeRow } from "@/lib/db/resumes";
+import { listResumes, createResume, addResumeTag, updateResume, deleteResume, type ResumeRow } from "@/lib/db/resumes";
 import { getCandidateProfiles, upsertCandidateDoc } from "@/lib/db/candidate-docs";
-import { listSubmissions, createSubmission } from "@/lib/db/submissions";
-import { getProfileData } from "@/lib/db/users";
+import { listSubmissions, createSubmission, getSubmission, updateSubmission, deleteSubmission, type SubmissionRow } from "@/lib/db/submissions";
+import { getUserById, updateProfileData } from "@/lib/db/users";
+import { getAutofillFields } from "@/lib/profile-autofill";
+import { APPLICATION_FIELDS, type ApplicationFieldKey } from "@/lib/application-fields";
+import { SearchPlanSchema, getSearchPlan, saveSearchPlan, searchPatterns } from "@/lib/services/search-plan";
 import { analyze } from "@/lib/analysis/analyze";
 import type { MatchReport } from "@/lib/analysis/types";
 import { FitnessResultSchema, type FitnessResult } from "@/lib/fitness/schema";
@@ -26,6 +29,7 @@ import {
   saveFitnessResult,
   saveMatchResult,
 } from "@/lib/services/jobs";
+import { MAX_CONTENT_CHARS } from "@/lib/pdf-attachment";
 import { JobActivitySchema, resolveJobActivity, serializeActivity } from "@/lib/job-activity";
 
 // MCP surface over the job tracker. Every tool is scoped to one user, resolved
@@ -132,6 +136,28 @@ export function createJobsearchMcpServer(
     const resume = resumeId != null ? resumes.find((r) => r.id === resumeId) : resumes[0];
     if (!resume) throw new Error(resumeId != null ? `Resume ${resumeId} not found.` : "No resumes saved yet.");
     return resume;
+  }
+
+  /** Features stored per account (application fields, search plan) need a user, which a local database may not have. */
+  function requireUser(): number {
+    if (userId == null) throw new Error("This needs a signed-in account; the local database has no user.");
+    return userId;
+  }
+
+  /** The Application Fields as the Profile page shows them: saved values, else read from the default resume. */
+  async function applicationFields(): Promise<Record<ApplicationFieldKey, string>> {
+    const id = requireUser();
+    const user = await getUserById(id);
+    const resolved = await getAutofillFields(id, user?.email);
+    const source: Record<string, unknown> = "error" in resolved ? {} : resolved;
+    return Object.fromEntries(APPLICATION_FIELDS.map((f) => [f.key, String(source[f.key] ?? "")])) as Record<ApplicationFieldKey, string>;
+  }
+
+  async function requireSubmission(jobId: number, submissionId: number): Promise<{ job: JobRow; submission: SubmissionRow }> {
+    const job = await requireJob(jobId);
+    const submission = await getSubmission(submissionId, job.id);
+    if (!submission) throw new Error(`Submission ${submissionId} not found on job ${job.id}.`);
+    return { job, submission };
   }
 
   /** Wrap a handler so thrown errors come back as tool errors the model can read, not protocol failures. */
@@ -298,6 +324,21 @@ export function createJobsearchMcpServer(
   );
 
   server.registerTool(
+    "clear_job_summary",
+    {
+      title: "Clear job activity summary",
+      description: "Remove the activity banner written for a job, so the app falls back to what the job's notes say.",
+      inputSchema: { job_id: z.number().int() },
+      annotations: { idempotentHint: true },
+    },
+    safe(async ({ job_id }) => {
+      const job = await requireJob(job_id);
+      const updated = await updateJob(job.id, { activity_summary: null });
+      return json({ job: jobSummary(updated!), activity_summary: resolveJobActivity(updated!, []) });
+    }),
+  );
+
+  server.registerTool(
     "delete_job",
     {
       title: "Delete job",
@@ -348,6 +389,46 @@ export function createJobsearchMcpServer(
     }),
   );
 
+  server.registerTool(
+    "update_submission",
+    {
+      title: "Update submission",
+      description:
+        "Change a text submission's label, text or format. The text replaces the whole document, so read it with get_job first. PDF submissions can only be replaced in the app.",
+      inputSchema: {
+        job_id: z.number().int(),
+        submission_id: z.number().int(),
+        label: z.string().max(500).optional(),
+        content: z.string().max(MAX_CONTENT_CHARS).optional(),
+        format: z.enum(["md", "txt"]).optional(),
+      },
+    },
+    safe(async ({ job_id, submission_id, label, content, format }) => {
+      const { job, submission } = await requireSubmission(job_id, submission_id);
+      if (submission.format === "pdf" && (content !== undefined || format !== undefined)) {
+        return fail("This submission is a PDF. Only its label can be changed here; replace the file in the app, or save a new text submission.");
+      }
+      if (label === undefined && content === undefined && format === undefined) return fail("Nothing to update.");
+      const updated = await updateSubmission(submission.id, job.id, { label, content, format });
+      return json({ id: updated!.id, job_id: job.id, type: updated!.type, label: updated!.label, format: updated!.format, chars: updated!.content.length });
+    }),
+  );
+
+  server.registerTool(
+    "delete_submission",
+    {
+      title: "Delete submission",
+      description: "Permanently delete a document saved under a job.",
+      inputSchema: { job_id: z.number().int(), submission_id: z.number().int() },
+      annotations: { destructiveHint: true },
+    },
+    safe(async ({ job_id, submission_id }) => {
+      const { job, submission } = await requireSubmission(job_id, submission_id);
+      await deleteSubmission(submission.id, job.id);
+      return json({ deleted: { id: submission.id, job_id: job.id, type: submission.type, label: submission.label } });
+    }),
+  );
+
   // ── Resumes & candidate profile ─────────────────────────────────────────
 
   server.registerTool(
@@ -393,17 +474,55 @@ export function createJobsearchMcpServer(
   );
 
   server.registerTool(
+    "update_resume",
+    {
+      title: "Update resume",
+      description:
+        "Rename a resume, replace its text, add tags, or make it the default. New text replaces the whole resume, so read it with get_resume first; to keep the original, use create_resume instead.",
+      inputSchema: {
+        resume_id: z.number().int(),
+        name: z.string().max(200).optional(),
+        content: z.string().optional().describe("Plain-text or markdown resume. Replaces the existing text."),
+        add_tags: z.array(z.string().max(100)).optional().describe("Tags to add, such as a company name."),
+        make_default: z.literal(true).optional().describe("Make this the default resume. To change the default, set it on another resume."),
+      },
+    },
+    safe(async ({ resume_id, name, content, add_tags, make_default }) => {
+      const current = await pickResume(resume_id);
+      if (name === undefined && content === undefined && !add_tags?.length && !make_default) return fail("Nothing to update.");
+      await updateResume(current.id, userId, { name, content, is_default: make_default });
+      for (const tag of add_tags ?? []) if (tag.trim()) await addResumeTag(current.id, userId, tag.trim());
+      return json(resumeSummary(await pickResume(current.id)));
+    }),
+  );
+
+  server.registerTool(
+    "delete_resume",
+    {
+      title: "Delete resume",
+      description: "Permanently delete a resume version. Scores already saved on jobs keep the resume's name.",
+      inputSchema: { resume_id: z.number().int() },
+      annotations: { destructiveHint: true },
+    },
+    safe(async ({ resume_id }) => {
+      const resume = await pickResume(resume_id);
+      await deleteResume(resume.id, userId);
+      return json({ deleted: resumeSummary(resume) });
+    }),
+  );
+
+  server.registerTool(
     "get_candidate_profile",
     {
       title: "Get candidate profile",
       description:
-        "The candidate's grounding documents: the positive profile (what can be claimed) and the negative profile / gaps (what cannot, plus standing reframes), along with contact/profile fields. Read this before writing anything on the candidate's behalf.",
+        "The candidate's grounding documents: the positive profile (what can be claimed) and the negative profile / gaps (what cannot, plus standing reframes), along with the application fields (name, contact details, links, current role). Read this before writing anything on the candidate's behalf.",
       annotations: { readOnlyHint: true },
     },
     safe(async () => {
       const docs = await getCandidateProfiles(userId);
-      const profileData = userId != null ? await getProfileData(userId) : null;
-      return json({ positive_profile: docs.profile, negative_profile_gaps: docs.gaps, profile_fields: profileData });
+      const fields = userId != null ? await applicationFields() : null;
+      return json({ positive_profile: docs.profile, negative_profile_gaps: docs.gaps, application_fields: fields });
     }),
   );
 
@@ -421,6 +540,63 @@ export function createJobsearchMcpServer(
     safe(async ({ kind, content }) => {
       const doc = await upsertCandidateDoc(userId, kind, content);
       return json({ kind: doc.kind, chars: doc.content.length, updated_at: doc.updated_at });
+    }),
+  );
+
+  server.registerTool(
+    "update_application_fields",
+    {
+      title: "Update application fields",
+      description:
+        "Change the application fields on the Profile page: the name, contact details, links and current role used to fill in application forms. Only the fields given change; send an empty string to clear one.",
+      inputSchema: {
+        fields: z.object(Object.fromEntries(APPLICATION_FIELDS.map((f) => [f.key, z.string().max(2000).optional().describe(f.label)])) as Record<ApplicationFieldKey, z.ZodOptional<z.ZodString>>),
+      },
+    },
+    safe(async ({ fields }) => {
+      const changes = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+      if (Object.keys(changes).length === 0) return fail("Nothing to update.");
+      const next = { ...(await applicationFields()), ...changes };
+      await updateProfileData(requireUser(), JSON.stringify(next));
+      return json({ application_fields: await applicationFields() });
+    }),
+  );
+
+  // ── Search plan ─────────────────────────────────────────────────────────
+
+  server.registerTool(
+    "get_search_plan",
+    {
+      title: "Get search plan",
+      description:
+        "The notes on the Prepare page: the search direction (focus), feedback and reflections from recruiters and interviews (feedback), and what to improve or learn next (learning). Also lists skills that recur across the postings still being explored (saved or applying), with the jobs that name each one.",
+      annotations: { readOnlyHint: true },
+    },
+    safe(async () => {
+      const id = requireUser();
+      const [plan, { patterns, postingCount }] = await Promise.all([getSearchPlan(id), searchPatterns(id)]);
+      return json({ plan, recurring_skills: patterns, postings_read: postingCount });
+    }),
+  );
+
+  server.registerTool(
+    "update_search_plan",
+    {
+      title: "Update search plan",
+      description:
+        "Replace one or more of the notes on the Prepare page: focus, feedback, or learning. Each one given replaces that note's whole text, so read it with get_search_plan first; notes not given are kept.",
+      inputSchema: {
+        focus: SearchPlanSchema.shape.focus.optional().describe("Your search direction: the kind of work, team, or problem being looked for."),
+        learning: SearchPlanSchema.shape.learning.optional().describe("What to improve or learn next."),
+        feedback: SearchPlanSchema.shape.feedback.optional().describe("Feedback and reflections from recruiters and interviews."),
+      },
+    },
+    safe(async (changes) => {
+      const id = requireUser();
+      const given = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined));
+      if (Object.keys(given).length === 0) return fail("Nothing to update.");
+      const plan = await saveSearchPlan(id, { ...(await getSearchPlan(id)), ...given });
+      return json({ plan });
     }),
   );
 

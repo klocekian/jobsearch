@@ -41,6 +41,10 @@ const ADDED_COLUMNS: [table: string, column: string, definition: string, backfil
   ["jobs", "company_domain", "TEXT"],
   // Before this flag, a closed job remembering its previous status was taken to be an unconfirmed auto-closure.
   ["jobs", "auto_closed", "INTEGER NOT NULL DEFAULT 0", "UPDATE jobs SET auto_closed = 1 WHERE status = 'closed' AND previous_status IS NOT NULL AND previous_status != ''"],
+  // Why the key last failed on a request (an AIError message and kind), cleared once it works.
+  ["user_ai_providers", "last_error", "TEXT"],
+  ["user_ai_providers", "last_error_kind", "TEXT"],
+  ["user_ai_providers", "last_error_at", "TEXT"],
   ["users", "mcp_oauth_epoch", "INTEGER NOT NULL DEFAULT 0"],
   ["users", "mcp_last_used_at", "TEXT"],
 ];

@@ -5,10 +5,11 @@ import { AI_PROVIDERS, type AIProviderId } from "./types";
  * - auth: the provider rejected the key
  * - rate_limit: the provider is throttling this key
  * - unavailable: the provider is down or unreachable
+ * - billing: the key is valid but its account has no plan or credit to run requests
  * - rejected: the provider refused the request (bad model, plan limits, input)
  * - bad_output: a response came back but couldn't be used
  */
-export type AIErrorKind = "no_provider" | "auth" | "rate_limit" | "unavailable" | "rejected" | "bad_output";
+export type AIErrorKind = "no_provider" | "auth" | "billing" | "rate_limit" | "unavailable" | "rejected" | "bad_output";
 
 /** A failed AI call, classified so callers can react without reading the message. */
 export class AIError extends Error {
@@ -27,6 +28,15 @@ export class AIError extends Error {
 export function aiErrorFromStatus(provider: AIProviderId, status: number, detail: string): AIError {
   const name = AI_PROVIDERS[provider].name;
   if (status === 401) return new AIError("auth", `${name} rejected the API key. Check it in Settings > AI & connectors.`, provider);
+  // 402: Mistral answers this for a workspace with no plan chosen, even though
+  // the key itself is fine (listing models still works).
+  if (status === 402) {
+    return new AIError(
+      "billing",
+      `${name} accepted the key, but its account has no active plan, so it can't run requests. Choose a plan in the ${name} console, or switch to another provider in Settings > AI & connectors.`,
+      provider,
+    );
+  }
   if (status === 429) return new AIError("rate_limit", `${name} rate limit exceeded. Wait a moment and try again.`, provider);
   if (status >= 500) return new AIError("unavailable", `${name} is unavailable right now (${status}). Try again shortly.`, provider);
   return new AIError("rejected", `${name} API error (${status}): ${detail}`, provider);

@@ -18,7 +18,7 @@ interface NavUser {
   aiStatus?: UserAIStatus;
 }
 
-const APP_PATHS = ["/jobs", "/profile"];
+const APP_PATHS = ["/jobs", "/profile", "/changelog"];
 
 /** Signed in, the app pages get the workspace sidebar; everything else gets the public header. */
 export function Nav({ user }: { user: NavUser | null }) {
@@ -49,7 +49,9 @@ function useAiStatus(user: NavUser | null): AiConnection {
     return () => window.removeEventListener("auth-change", refresh);
   }, [user]);
   const connected = status?.connected ?? user?.claudeStatus === "connected";
-  const label = status?.providerName ? `${status.providerName} connected` : connected ? "AI connected" : "AI not connected";
+  const label = status?.failing && status.providerName
+    ? `${status.providerName} not working`
+    : status?.providerName ? `${status.providerName} connected` : connected ? "AI connected" : "AI not connected";
   return { connected, label };
 }
 

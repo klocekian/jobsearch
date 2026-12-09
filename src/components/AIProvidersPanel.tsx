@@ -28,6 +28,23 @@ interface ProviderConfig {
   isActive: boolean;
   model: string;
   maskedKey: string | null;
+  /** Why the key last failed on a request; null when it works. */
+  error: string | null;
+  errorKind: string | null;
+}
+
+/** The state label for a key that fails, named after what is wrong. */
+function failureLabel(kind: string | null): string {
+  if (kind === "billing") return "No plan";
+  if (kind === "auth") return "Key rejected";
+  return "Failing";
+}
+
+/** One sentence: what is wrong with the key and how to fix it. */
+function failureText(p: ProviderConfig): string {
+  if (p.errorKind === "billing") return `The key is valid, but the ${p.name} account has no active plan. Choose a plan in the ${p.name} console, then check again.`;
+  if (p.errorKind === "auth") return `${p.name} rejected this key. Update it with a new key.`;
+  return p.error ?? "";
 }
 
 export function AIProvidersPanel() {
@@ -98,6 +115,22 @@ export function AIProvidersPanel() {
     }
   };
 
+  const [checking, setChecking] = useState<AIProviderId | null>(null);
+  const handleCheck = async (providerId: AIProviderId) => {
+    setChecking(providerId);
+    setStatusMsg(null);
+    try {
+      const data = await apiSend<{ message?: string }>(`/api/ai/providers/${providerId}`, "POST");
+      setStatusMsg({ type: "success", text: data.message ?? "The key works." });
+    } catch (err: unknown) {
+      setStatusMsg({ type: "error", text: errorMessage(err, "Could not check the key.") });
+    } finally {
+      setChecking(null);
+      await fetchProviders();
+      window.dispatchEvent(new Event("auth-change"));
+    }
+  };
+
   const handleDelete = async (providerId: AIProviderId) => {
     const name = providers.find((p) => p.id === providerId)?.name ?? providerId;
     if (!(await confirm({ title: `Disconnect ${name}?`, description: "Its API key is deleted from your account. You can connect it again later.", actionLabel: "Disconnect" }))) return;
@@ -153,6 +186,9 @@ export function AIProvidersPanel() {
           {providers.map((p) => {
             const isEditing = editingId === p.id;
             const isActive = p.isActive && p.isConfigured;
+            const isFailing = p.isConfigured && !!p.errorKind;
+            // Requests skip a failing key and go to the first connected one that works.
+            const standIn = isFailing ? providers.find((o) => o.isConfigured && !o.errorKind && o.id !== p.id) : undefined;
 
             return (
               <div key={p.id} className="px-3 py-2.5">
@@ -160,7 +196,9 @@ export function AIProvidersPanel() {
                   <div className="min-w-0 flex-1">
                     <HStack gap={2} className="items-center">
                       <Text weight="semibold">{p.name}</Text>
-                      {p.isConfigured && (
+                      {isFailing ? (
+                        <Badge variant="error" label={failureLabel(p.errorKind)} />
+                      ) : p.isConfigured && (
                         <Badge variant={isActive ? "success" : "neutral"} label={isActive ? "Active" : "Connected"} />
                       )}
                     </HStack>
@@ -171,13 +209,21 @@ export function AIProvidersPanel() {
                         p.description
                       )}
                     </Text>
+                    {isFailing && (
+                      <Text type="supporting" display="block" className="mt-1" style={{ color: "var(--color-error)" }}>
+                        {failureText(p)}
+                        {standIn && ` Until then, AI requests use ${standIn.badgeName}.`}
+                      </Text>
+                    )}
                   </div>
 
                   {!isEditing && (
                     <HStack gap={1} className="shrink-0">
                       {p.isConfigured ? (
                         <>
-                          {!isActive && (
+                          {isFailing ? (
+                            <Button label={checking === p.id ? "Checking…" : "Check again"} variant="ghost" size="sm" onClick={() => handleCheck(p.id)} isDisabled={checking === p.id} />
+                          ) : !isActive && (
                             <Button label="Set active" variant="ghost" size="sm" onClick={() => handleSetActive(p.id)} />
                           )}
                           <Button label="Update" variant="ghost" size="sm" onClick={() => startEditing(p)} />

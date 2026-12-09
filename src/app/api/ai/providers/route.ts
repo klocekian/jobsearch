@@ -4,7 +4,7 @@ import { parseBody } from "@/lib/api-response";
 import { withUser } from "@/lib/api-auth";
 import { getUserById } from "@/lib/db/users";
 import { upsertUserAIProvider } from "@/lib/db/ai-providers";
-import { AI_PROVIDERS, type AIProviderId, listUserAIProviders, supportedModel, testProviderKey } from "@/lib/ai";
+import { AI_PROVIDERS, AIError, type AIProviderId, listUserAIProviders, supportedModel, testProviderKey } from "@/lib/ai";
 
 export const GET = withUser(async (_request, userId) => {
   const user = await getUserById(userId);
@@ -34,6 +34,10 @@ export const GET = withUser(async (_request, userId) => {
       isActive: item?.is_active === 1,
       model: supportedModel(id, item?.model),
       maskedKey,
+      // Why the key last failed on a request, until it works again.
+      error: item?.last_error ?? null,
+      errorKind: item?.last_error_kind ?? null,
+      errorAt: item?.last_error_at ?? null,
     };
   });
 
@@ -54,7 +58,12 @@ export const POST = withUser(async (request, userId) => {
 
   try {
     // Verify key with provider API
-    const isValid = await testProviderKey(provider, apiKey);
+    // A key that works but can't run requests (no plan) throws with the reason.
+    const isValid = await testProviderKey(provider, apiKey).catch((err) => {
+      if (err instanceof AIError) return err;
+      throw err;
+    });
+    if (isValid instanceof AIError) return NextResponse.json({ error: isValid.message }, { status: 400 });
     if (!isValid) {
       return NextResponse.json(
         { error: `Could not validate ${AI_PROVIDERS[provider].name} key. Please check that the key is correct and active.` },
