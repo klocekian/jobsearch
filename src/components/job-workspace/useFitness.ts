@@ -29,6 +29,8 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
   const [error, setError] = useState<string | null>(null);
   // The last "with AI" run found no AI provider connected: invite the user to connect one.
   const [needsAi, setNeedsAi] = useState(false);
+  // The last run failed because of the AI key or its account: the fix is in Settings.
+  const [keyFailed, setKeyFailed] = useState(false);
   const [notesFlash, setNotesFlash] = useState(false);
   // Derived, not stored: the job row is the source of truth for a saved
   // report, so a re-fetch after saving updates this with no extra state.
@@ -46,6 +48,7 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
     setRunning(true);
     setError(null);
     setNeedsAi(false);
+    setKeyFailed(false);
     setNotesFlash(false);
     try {
       // The route saves the run itself and returns the updated job.
@@ -59,9 +62,17 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
       setMethod(data.model ? methodLabel(data.model) : null);
       if (data.job) setJob(data.job);
       else await refetchJob();
+      // A failing key may have been skipped for another provider: refresh the sidebar's AI status.
+      if (useAi) window.dispatchEvent(new Event("auth-change"));
     } catch (err) {
       if (err instanceof ApiError && err.code === "no_provider") setNeedsAi(true);
-      else setError(errorMessage(err, "Fitness check failed."));
+      else {
+        setError(errorMessage(err, "Fitness check failed."));
+        if (err instanceof ApiError && (err.code === "auth" || err.code === "billing")) {
+          setKeyFailed(true);
+          window.dispatchEvent(new Event("auth-change"));
+        }
+      }
     } finally {
       setRunning(false);
     }
@@ -94,7 +105,7 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
 
   return {
     saved, runAt, method,
-    running, saving, error, setError, needsAi, notesFlash,
+    running, saving, error, setError, needsAi, keyFailed, notesFlash,
     run, addToNotes,
   };
 }

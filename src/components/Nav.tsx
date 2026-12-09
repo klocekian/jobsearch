@@ -49,7 +49,9 @@ function useAiStatus(user: NavUser | null): AiConnection {
     return () => window.removeEventListener("auth-change", refresh);
   }, [user]);
   const connected = status?.connected ?? user?.claudeStatus === "connected";
-  const label = status?.providerName ? `${status.providerName} connected` : connected ? "AI connected" : "AI not connected";
+  const label = status?.failing && status.providerName
+    ? `${status.providerName} not working`
+    : status?.providerName ? `${status.providerName} connected` : connected ? "AI connected" : "AI not connected";
   return { connected, label };
 }
 
