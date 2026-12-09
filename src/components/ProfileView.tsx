@@ -16,6 +16,7 @@ import { HStack } from "@/components/ui/HStack";
 import { Banner } from "@/components/ui/Banner";
 import { readResumeFile } from "@/lib/extract";
 import { formatDate } from "@/lib/format";
+import { APPLICATION_FIELDS } from "@/lib/application-fields";
 import { apiSend, errorMessage } from "@/lib/api-client";
 import { useResumes } from "@/hooks/useResumes";
 import type { ClaudeStatus } from "@/lib/anthropic";
@@ -330,21 +331,7 @@ export function ProfileView({ initialUser, initialAutofillFields }: ProfileViewP
   );
 }
 
-const PROFILE_FIELDS: { key: string; label: string; type?: "checkbox"; half?: boolean }[] = [
-  { key: "first_name", label: "First name", half: true },
-  { key: "last_name", label: "Last name", half: true },
-  { key: "email", label: "Email", half: true },
-  { key: "phone", label: "Phone", half: true },
-  { key: "address", label: "Address" },
-  { key: "city", label: "City", half: true },
-  { key: "state", label: "State", half: true },
-  { key: "current_title", label: "Current title", half: true },
-  { key: "current_company", label: "Current company", half: true },
-  { key: "linkedin", label: "LinkedIn URL" },
-  { key: "github", label: "GitHub URL", half: true },
-  { key: "website", label: "Website / Portfolio", half: true },
-  { key: "substack", label: "Substack / Blog" },
-];
+const PROFILE_FIELDS: readonly { key: string; label: string; type?: "checkbox"; half?: boolean }[] = APPLICATION_FIELDS;
 
 function fieldsFromAutofill(d: Record<string, unknown>): Record<string, string | boolean> {
   const f: Record<string, string | boolean> = {};

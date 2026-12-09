@@ -27,6 +27,7 @@ export function SearchNav({ name, aiStatus }: { name: string; aiStatus: AiConnec
       <p className={styles.navCaption}>LIBRARY</p>
       <Link href="/jobs?view=tracker" aria-current={view === "tracker" ? "page" : undefined}><NavIcon kind="tracker" />All jobs</Link>
       <Link href="/profile?tab=extension"><NavIcon kind="capture" />Chrome extension</Link>
+      <Link href="/changelog" aria-current={pathname === "/changelog" ? "page" : undefined}><NavIcon kind="changelog" />Changelog</Link>
     </div>
     <div className={styles.navBottom}>
       <div className={styles.settingsRow}><Link className={styles.navSettings} href="/profile" aria-current={pathname === "/profile" ? "page" : undefined}><NavIcon kind="settings" />Settings</Link><ThemeToggle className={styles.themeToggle} /></div>
@@ -42,6 +43,7 @@ const navIcons = {
   tracker: "table",
   capture: "puzzle",
   settings: "settings",
+  changelog: "clock",
 } satisfies Record<string, IconName>;
 
 function NavIcon({ kind }: { kind: keyof typeof navIcons }) {

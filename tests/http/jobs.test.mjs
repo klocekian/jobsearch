@@ -185,6 +185,59 @@ describe("MCP", () => {
     assert.match(saved.text, /\$200k/);
   });
 
+  it("resumes: update replaces text, adds tags, moves the default; delete removes", async () => {
+    const first = (await call("create_resume", { name: "Base", content: "Old text", make_default: true })).data;
+    const second = (await call("create_resume", { name: "Tailored", content: "Other" })).data;
+    const updated = await call("update_resume", { resume_id: second.id, name: "Tailored v2", content: "New text", add_tags: ["Acme", " Acme "], make_default: true });
+    assert.deepEqual([updated.data.name, updated.data.tags, updated.data.is_default, updated.data.chars], ["Tailored v2", ["Acme"], true, 8]);
+    assert.equal((await call("list_resumes", {})).data.resumes.find((r) => r.id === first.id).is_default, false);
+    assert.equal((await call("update_resume", { resume_id: first.id })).text, "Nothing to update.");
+    assert.equal((await call("delete_resume", { resume_id: first.id })).data.deleted.id, first.id);
+    assert.equal((await call("get_resume", { resume_id: first.id })).isError, true);
+  });
+
+  it("submissions: text is edited in place, PDFs only relabelled, delete removes", async () => {
+    const saved = (await call("save_submission", { job_id: jobId, type: "cover_letter", label: "Draft", content: "Dear Acme" })).data;
+    const edited = await call("update_submission", { job_id: jobId, submission_id: saved.id, label: "Final", content: "Dear Acme team", format: "txt" });
+    assert.deepEqual([edited.data.label, edited.data.format, edited.data.chars], ["Final", "txt", 14]);
+    assert.equal((await call("update_submission", { job_id: jobId + 999, submission_id: saved.id, label: "x" })).isError, true);
+
+    const pdf = (await app.req("POST", `/api/jobs/${jobId}/submissions`, { body: { type: "resume", label: "PDF", format: "pdf", content: Buffer.from("%PDF-1.4\n%test\n").toString("base64") } })).data.submission;
+    assert.match((await call("update_submission", { job_id: jobId, submission_id: pdf.id, content: "text" })).text, /PDF/);
+    assert.equal((await call("update_submission", { job_id: jobId, submission_id: pdf.id, label: "Renamed" })).data.label, "Renamed");
+
+    assert.equal((await call("delete_submission", { job_id: jobId, submission_id: saved.id })).data.deleted.id, saved.id);
+    assert.equal((await call("get_job", { job_id: jobId })).data.submissions.some((s) => s.id === saved.id), false);
+  });
+
+  it("clear_job_summary removes the written banner", async () => {
+    await call("update_job_summary", { job_id: jobId, headline: "Onsite next week" });
+    const cleared = await call("clear_job_summary", { job_id: jobId });
+    assert.equal(cleared.isError, false);
+    assert.equal((await app.req("GET", `/api/jobs/${jobId}`)).data.job.activity_summary, null);
+  });
+
+  it("application fields: only the given fields change, and the Profile page sees them", async () => {
+    await app.req("POST", "/api/profile/autofill", { body: { first_name: "Ada", last_name: "Lovelace", email: "ada@test", phone: "555" } });
+    const res = await call("update_application_fields", { fields: { phone: "555-0100", city: "London" } });
+    assert.deepEqual([res.data.application_fields.first_name, res.data.application_fields.phone, res.data.application_fields.city], ["Ada", "555-0100", "London"]);
+    const page = (await app.req("GET", "/api/profile/autofill")).data;
+    assert.deepEqual([page.first_name, page.phone, page.city], ["Ada", "555-0100", "London"]);
+    assert.equal((await call("get_candidate_profile", {})).data.application_fields.city, "London");
+    assert.equal((await call("update_application_fields", { fields: {} })).text, "Nothing to update.");
+  });
+
+  it("search plan: notes not given are kept, and the app reads the same plan", async () => {
+    await app.req("PUT", "/api/search-plan", { body: { focus: "Design leadership", learning: "Metrics story", feedback: "" } });
+    const res = await call("update_search_plan", { feedback: "Asked about team size" });
+    assert.deepEqual(res.data.plan, { focus: "Design leadership", learning: "Metrics story", feedback: "Asked about team size" });
+    assert.deepEqual((await app.req("GET", "/api/search-plan")).data.plan, res.data.plan);
+    const read = await call("get_search_plan", {});
+    assert.deepEqual(read.data.plan, res.data.plan);
+    assert.equal(typeof read.data.postings_read, "number");
+    assert.equal((await call("update_search_plan", { focus: "x".repeat(4001) })).isError, true);
+  });
+
   it("pipeline summary counts interview2 as active", async () => {
     assert.equal((await call("pipeline_summary", {})).data.active, 3);
   });

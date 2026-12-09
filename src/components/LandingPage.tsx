@@ -569,6 +569,10 @@ export function LandingPage() {
               Privacy
             </a>
             <span>·</span>
+            <a href="/changelog" className="hover:text-primary transition-colors">
+              Changelog
+            </a>
+            <span>·</span>
             <a href="/api/auth/login" className="hover:text-primary transition-colors">
               Sign in
             </a>
