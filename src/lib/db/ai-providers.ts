@@ -1,5 +1,6 @@
 import { getDb, plainRow } from "./index";
 import type { Row } from "@libsql/client";
+import { clearUserTokens } from "./users";
 
 export type AIProviderId = "claude" | "gemini" | "grok" | "mistral";
 
@@ -106,6 +107,9 @@ export async function deleteUserAIProvider(userId: number, provider: AIProviderI
     sql: "DELETE FROM user_ai_providers WHERE user_id = ? AND provider = ?",
     args: [userId, provider],
   });
+  // A Claude key can also live on the user (from signing in with Claude or the
+  // older connect flow), and Settings shows it as connected, so forget it too.
+  if (provider === "claude") await clearUserTokens(userId);
 
   // If the deleted provider was active, make another one active if available
   const remaining = await getUserAIProviders(userId);
