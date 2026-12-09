@@ -255,8 +255,10 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
             onResumeAdded={(r) => { setSavedResumes(prev => [...prev, r]); setResumeText(r.content); }}
             withAi={withAi}
             onWithAiChange={setWithAi}
-            analyzing={analyzing}
+            analyzing={analyzing || (fitness.running && fitness.runningAi)}
             needsAi={fitness.needsAi}
+            aiError={fitness.error}
+            startedAt={fitness.startedAt}
             onAnalyze={() => (withAi ? runUnifiedAnalysis() : runAnalysis())}
             onEdit={() => openTool("resume")}
           />

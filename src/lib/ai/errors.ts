@@ -28,12 +28,12 @@ export class AIError extends Error {
 export function aiErrorFromStatus(provider: AIProviderId, status: number, detail: string): AIError {
   const name = AI_PROVIDERS[provider].name;
   if (status === 401) return new AIError("auth", `${name} rejected the API key. Check it in Settings > AI & connectors.`, provider);
-  // 402: Mistral answers this for a workspace with no plan chosen, even though
-  // the key itself is fine (listing models still works).
+  // 402: Mistral answers this for a workspace whose plan doesn't cover the API
+  // (its free plan), even though the key itself is fine (listing models works).
   if (status === 402) {
     return new AIError(
       "billing",
-      `${name} accepted the key, but its account has no active plan, so it can't run requests. Choose a plan in the ${name} console, or switch to another provider in Settings > AI & connectors.`,
+      `${name} accepted the key, but its account can't pay for API requests. ${AI_PROVIDERS[provider].costNote}`,
       provider,
     );
   }

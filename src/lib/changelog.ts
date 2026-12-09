@@ -13,6 +13,9 @@ export const CHANGELOG: ChangelogEntry[] = [
       "When your chosen AI provider rejects its key or its account has no plan, AI requests now use your next connected provider, and Settings says what is wrong.",
       "Added this changelog, linked from the home page and from the app's sidebar.",
       "Disconnecting Claude in Settings now removes its key, instead of Claude showing as connected again.",
+      "Settings now says which AI providers have a free tier and which are paid, and how to pay for each.",
+      "While an AI fit check runs, the Fit and Resume match tabs show which provider is working and for how long.",
+      "Gemini now uses Gemini 3.6 Flash by default, which answers fit checks in about 20 seconds instead of one to two minutes, and switches to the other Flash model when one is busy.",
     ],
   },
   {

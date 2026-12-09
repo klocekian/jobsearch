@@ -102,6 +102,16 @@ describe("gemini", () => {
     assert.deepEqual([n, res.data, res.provider], [3, { score: 7, note: "ok" }, "gemini"]);
   });
 
+  it("a busy model (503) hands the request to the other Flash model", async () => {
+    handler = (url) => url.includes("gemini-3.8-flash")
+      ? json({ error: { message: "This model is currently experiencing high demand." } }, 503)
+      : json({ candidates: [{ content: { parts: [{ text: '{"score": 6, "note": "ok"}' }] } }] });
+    const res = await ai.generateStructured(1, opts);
+    assert.deepEqual([res.data, res.model], [{ score: 6, note: "ok" }, "gemini-3.6-flash"]);
+    // One retry on the busy model, then the other one.
+    assert.deepEqual(calls.map((c) => c.url.match(/gemini-[\d.]+-flash/)?.[0]), ["gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.6-flash"]);
+  });
+
   it("a rejected key is auth / 502 — our own 401 means not signed in", async () => {
     handler = () => json({ error: { message: "API key not valid" } }, 401);
     const err = await failure(ai.generateStructured(1, opts));
@@ -147,7 +157,7 @@ describe("mistral (OpenAI-compatible)", () => {
     handler = () => json({ message: "You need a subscription to access this API." }, 402);
     const err = await failure(ai.generateStructured(1, opts));
     assert.equal(err.kind, "billing");
-    assert.match(err.message, /no active plan/);
+    assert.match(err.message, /can't pay for API requests/);
     assert.equal(calls.filter((c) => c.url.includes("mistral.ai")).length, 1);
   });
 
