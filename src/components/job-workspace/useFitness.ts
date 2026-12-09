@@ -25,6 +25,10 @@ function methodLabel(model: string): string {
  */
 export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFitnessArgs) {
   const [running, setRunning] = useState(false);
+  // The run in progress asks an AI provider, which takes a minute or two (the rule-based one is instant).
+  const [runningAi, setRunningAi] = useState(false);
+  // When the run started, so its elapsed time survives switching tabs.
+  const [startedAt, setStartedAt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The last "with AI" run found no AI provider connected: invite the user to connect one.
@@ -46,6 +50,8 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
   const run = useCallback(async (useAi = false) => {
     if (!job || !job.posting_text.trim()) return;
     setRunning(true);
+    setRunningAi(useAi);
+    setStartedAt(Date.now());
     setError(null);
     setNeedsAi(false);
     setKeyFailed(false);
@@ -105,7 +111,7 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
 
   return {
     saved, runAt, method,
-    running, saving, error, setError, needsAi, keyFailed, notesFlash,
+    running, runningAi, startedAt, saving, error, setError, needsAi, keyFailed, notesFlash,
     run, addToNotes,
   };
 }

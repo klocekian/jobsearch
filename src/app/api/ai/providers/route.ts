@@ -26,6 +26,8 @@ export const GET = withUser(async (_request, userId) => {
       name: meta.name,
       badgeName: meta.badgeName,
       description: meta.description,
+      cost: meta.cost,
+      costNote: meta.costNote,
       defaultModel: meta.defaultModel,
       availableModels: meta.availableModels,
       helpUrl: meta.helpUrl,

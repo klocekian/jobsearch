@@ -12,6 +12,7 @@ import { HStack } from "@/components/ui/Stack";
 import { Link } from "@/components/ui/Link";
 import { Spinner } from "@/components/ui/Spinner";
 import { Banner } from "@/components/ui/Banner";
+import { Tooltip } from "@/components/ui/Tooltip";
 import type { AIProviderId } from "@/lib/ai";
 import { apiGet, apiSend, errorMessage } from "@/lib/api-client";
 
@@ -20,6 +21,8 @@ interface ProviderConfig {
   name: string;
   badgeName: string;
   description: string;
+  cost: string;
+  costNote: string;
   defaultModel: string;
   availableModels: string[];
   helpUrl: string;
@@ -35,14 +38,14 @@ interface ProviderConfig {
 
 /** The state label for a key that fails, named after what is wrong. */
 function failureLabel(kind: string | null): string {
-  if (kind === "billing") return "No plan";
+  if (kind === "billing") return "No API plan";
   if (kind === "auth") return "Key rejected";
   return "Failing";
 }
 
 /** One sentence: what is wrong with the key and how to fix it. */
 function failureText(p: ProviderConfig): string {
-  if (p.errorKind === "billing") return `The key is valid, but the ${p.name} account has no active plan. Choose a plan in the ${p.name} console, then check again.`;
+  if (p.errorKind === "billing") return `The key is valid, but the ${p.name} account can't pay for API requests. ${p.costNote} Then check again.`;
   if (p.errorKind === "auth") return `${p.name} rejected this key. Update it with a new key.`;
   return p.error ?? "";
 }
@@ -196,6 +199,9 @@ export function AIProvidersPanel() {
                   <div className="min-w-0 flex-1">
                     <HStack gap={2} className="items-center">
                       <Text weight="semibold">{p.name}</Text>
+                      <Tooltip content={p.costNote}>
+                        <span tabIndex={0} className="text-xs text-secondary">{p.cost}</span>
+                      </Tooltip>
                       {isFailing ? (
                         <Badge variant="error" label={failureLabel(p.errorKind)} />
                       ) : p.isConfigured && (
@@ -277,7 +283,7 @@ export function AIProvidersPanel() {
                       />
                     </HStack>
                     <div className="w-full text-xs text-secondary">
-                      Get a key at{" "}
+                      {p.costNote} Get a key at{" "}
                       <Link href={p.helpUrl} isExternalLink>
                         {new URL(p.helpUrl).hostname}
                       </Link>

@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/Badge";
 import { WithAiToggle } from "./WithAiToggle";
 import { ConnectAiBanner } from "./ConnectAiBanner";
 import type { useFitness } from "./useFitness";
+import { AiProgress } from "./AiProgress";
 
 interface FitnessTabProps {
   job: JobRow;
@@ -38,7 +39,7 @@ function useMissingCandidateDocs(): string[] | null {
 
 /** Profile tab: how well the posting fits the candidate profile and gaps. */
 export function FitnessTab({ job, fitness, withAi, onWithAiChange, onEditProfile }: FitnessTabProps) {
-  const { saved, runAt, method, running, saving, error, needsAi, keyFailed, notesFlash } = fitness;
+  const { saved, runAt, method, running, runningAi, startedAt, saving, error, needsAi, keyFailed, notesFlash } = fitness;
   const missingDocs = useMissingCandidateDocs();
 
   return (
@@ -93,7 +94,8 @@ export function FitnessTab({ job, fitness, withAi, onWithAiChange, onEditProfile
             />
           </div>
         )}
-        {running && (
+        {running && runningAi && <AiProgress startedAt={startedAt} />}
+        {running && !runningAi && (
           <div className="flex items-center gap-2 py-8">
             <Spinner />
             <Text type="supporting" color="secondary">

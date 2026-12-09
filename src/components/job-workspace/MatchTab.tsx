@@ -9,6 +9,7 @@ import { Banner } from "@/components/ui/Banner";
 import { ResumePicker } from "./ResumePicker";
 import { WithAiToggle } from "./WithAiToggle";
 import { ConnectAiBanner } from "./ConnectAiBanner";
+import { AiProgress } from "./AiProgress";
 import type { useMatchAnalysis } from "./useMatchAnalysis";
 
 interface MatchTabProps {
@@ -24,6 +25,10 @@ interface MatchTabProps {
   analyzing: boolean;
   /** The last "with AI" run found no AI provider connected. */
   needsAi: boolean;
+  /** When the running fit check started. */
+  startedAt: number;
+  /** Why the last "with AI" fit check failed, if it did. */
+  aiError: string | null;
   onAnalyze: () => void;
   /** Open the picked resume in Tools to tailor it. */
   onEdit: () => void;
@@ -32,7 +37,7 @@ interface MatchTabProps {
 /** Resume tab: the ATS match report for the picked resume. */
 export function MatchTab({
   job, match, aiDetection, resumes, resumeText, onPickResume, onResumeAdded,
-  withAi, onWithAiChange, analyzing, needsAi, onAnalyze, onEdit,
+  withAi, onWithAiChange, analyzing, startedAt, needsAi, aiError, onAnalyze, onEdit,
 }: MatchTabProps) {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const { analyzed } = match;
@@ -71,6 +76,8 @@ export function MatchTab({
 
       {uploadError && <Banner status="error" title={uploadError} />}
       {needsAi && <ConnectAiBanner />}
+      {aiError && !analyzing && <Banner status="error" title={aiError} />}
+      {analyzing && <AiProgress startedAt={startedAt} />}
 
       {analyzed ? (
         <MatchReportView

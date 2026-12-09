@@ -13,6 +13,8 @@ export async function postJson(
   body: unknown,
   headers: Record<string, string> = {},
   maxAttempts = 3,
+  /** Give up on a request that hasn't answered by then (no retry: a hung model rarely recovers). */
+  timeoutMs?: number,
 ): Promise<Response> {
   let lastError: AIError | null = null;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -26,8 +28,12 @@ export async function postJson(
         method: "POST",
         headers: { "Content-Type": "application/json", ...headers },
         body: JSON.stringify(body),
+        ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
       });
     } catch (err) {
+      if ((err as Error).name === "TimeoutError") {
+        throw new AIError("unavailable", `${provider} didn't answer within ${Math.round(timeoutMs! / 1000)} seconds.`, provider, { cause: err });
+      }
       lastError = new AIError("unavailable", `Couldn't reach ${provider}: ${(err as Error).message}`, provider, { cause: err });
       continue;
     }
