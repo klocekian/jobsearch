@@ -179,6 +179,7 @@ export function ProfileView({ initialUser, initialAutofillFields }: ProfileViewP
             size="sm"
             onClick={() => window.dispatchEvent(new CustomEvent("open-onboarding-wizard"))}
           />
+          <Button label="Claude guide" variant="ghost" size="sm" href="/help/claude" className="ml-2" />
         </div>
       </Card>
 

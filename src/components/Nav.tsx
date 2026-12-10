@@ -18,7 +18,7 @@ interface NavUser {
   aiStatus?: UserAIStatus;
 }
 
-const APP_PATHS = ["/jobs", "/profile", "/changelog"];
+const APP_PATHS = ["/jobs", "/profile", "/changelog", "/help"];
 
 /** Signed in, the app pages get the workspace sidebar; everything else gets the public header. */
 export function Nav({ user }: { user: NavUser | null }) {
