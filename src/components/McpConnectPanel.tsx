@@ -1,6 +1,7 @@
 "use client";
 
 import { useConfirm, type ConfirmOptions } from "@/hooks/useConfirm";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -111,8 +112,8 @@ export function McpConnectPanel() {
             <Text weight="semibold" display="block" className="mb-1.5">Server URL</Text>
             <CodeBlock code={settings.url} hasCopyButton isWrapped width="100%" size="sm" />
             <Text type="supporting" display="block" className="mt-1.5">
-              <span className="font-semibold">Claude</span> (web, desktop, mobile): Settings → Connectors → Add custom
-              connector, paste the URL, sign in, Allow.
+              <span className="font-semibold">Claude</span> (web, desktop, mobile): Customize → Connectors → Add → Add custom
+              connector, paste the URL, sign in, Allow. <Link href="/help/claude" className="underline">Claude guide</Link>
             </Text>
             <Text type="supporting" display="block" className="mt-0.5">
               <span className="font-semibold">ChatGPT</span>: Settings → Apps &amp; Connectors → Advanced → turn on

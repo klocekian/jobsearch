@@ -455,6 +455,9 @@ export function LandingPage() {
               <p className="text-sm text-secondary leading-relaxed">
                 The connector uses your Claude plan, with no separate API key needed.
               </p>
+              <a href="/help/claude" className="inline-block text-sm font-medium text-primary underline underline-offset-4">
+                Read the Claude guide
+              </a>
             </div>
           </div>
         </div>
@@ -563,6 +566,10 @@ export function LandingPage() {
           <div className="flex items-center gap-4">
             <a href="/chrome-extension.zip" download className="hover:text-primary transition-colors">
               Download Chrome Extension
+            </a>
+            <span>·</span>
+            <a href="/help/claude" className="hover:text-primary transition-colors">
+              Claude guide
             </a>
             <span>·</span>
             <a href="/privacy" className="hover:text-primary transition-colors">

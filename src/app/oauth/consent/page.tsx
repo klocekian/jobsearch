@@ -45,8 +45,9 @@ export default async function ConsentPage({ searchParams }: Props) {
           </Text>
           <Text type="supporting" display="block" className="mb-2">It will be able to:</Text>
           <ul className="mb-4 list-disc space-y-1 pl-5 text-sm text-secondary">
-            <li>Read your jobs, notes, resumes, and candidate profile</li>
-            <li>Add and update jobs, notes, resumes, and submissions</li>
+            <li>Read your jobs, notes, resumes, candidate profile, application fields, and Prepare notes</li>
+            <li>Add and change any of these</li>
+            <li>Permanently delete jobs, resumes, and submissions</li>
             <li>Run ATS match and fitness checks</li>
           </ul>
           <Text type="supporting" display="block" className="mb-5">
