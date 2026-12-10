@@ -9,6 +9,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-12-07",
     changes: [
       "Claude and ChatGPT can now edit and delete resumes and the documents saved under a job.",
+      "Claude and ChatGPT can now read a job posting from a link and save it to your tracker, even without their own web access.",
       "Claude and ChatGPT can now update your application fields and the search direction, feedback and learning notes on the Prepare page.",
       "When your chosen AI provider rejects its key or its account has no plan, AI requests now use your next connected provider, and Settings says what is wrong.",
       "Added this changelog, linked from the home page and from the app's sidebar.",

@@ -238,6 +238,16 @@ describe("MCP", () => {
     assert.equal((await call("update_search_plan", { focus: "x".repeat(4001) })).isError, true);
   });
 
+  it("fetch_job_posting is read-only and refuses addresses inside the network", async () => {
+    const tools = (await rpc("tools/list", {})).result.tools;
+    assert.equal(tools.find((t) => t.name === "fetch_job_posting").annotations.readOnlyHint, true);
+    for (const url of ["http://127.0.0.1/job", "http://169.254.169.254/latest/meta-data", "http://localhost:3000/"]) {
+      const res = await call("fetch_job_posting", { url });
+      assert.equal(res.isError, true, url);
+    }
+    assert.equal((await call("fetch_job_posting", { url: "not a url" })).isError, true);
+  });
+
   it("pipeline summary counts interview2 as active", async () => {
     assert.equal((await call("pipeline_summary", {})).data.active, 3);
   });
