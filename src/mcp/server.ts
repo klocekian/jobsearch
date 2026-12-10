@@ -30,6 +30,9 @@ import {
   saveMatchResult,
 } from "@/lib/services/jobs";
 import { MAX_CONTENT_CHARS } from "@/lib/pdf-attachment";
+import { fetchPublicPage } from "@/lib/page-fetch";
+import { readPostingPage } from "@/lib/posting-page";
+import { spend } from "@/lib/rate-limit";
 import { JobActivitySchema, resolveJobActivity, serializeActivity } from "@/lib/job-activity";
 
 // MCP surface over the job tracker. Every tool is scoped to one user, resolved
@@ -120,7 +123,7 @@ export function createJobsearchMcpServer(
     { name: "jobsearch", version: "0.1.0", ...info },
     {
       instructions:
-        "The user's job search tracker: jobs and their pipeline status, resumes, the candidate profile and gaps documents, and ATS match / fitness scoring. Start with pipeline_summary. Read get_candidate_profile before writing anything on the candidate's behalf, and never claim experience it doesn't support.",
+        "The user's job search tracker: jobs and their pipeline status, resumes, the candidate profile and gaps documents, and ATS match / fitness scoring. Start with pipeline_summary. To save a job from a link, read the page (your own web tools, or fetch_job_posting) and call add_job with the full posting text. Read get_candidate_profile before writing anything on the candidate's behalf, and never claim experience it doesn't support.",
     },
   );
 
@@ -275,7 +278,7 @@ export function createJobsearchMcpServer(
     {
       title: "Add job",
       description:
-        "Add a job to the tracker. If one with the same URL, or the same company + title, already exists, the new details are merged into it instead of creating a duplicate (notes are added to its notes, not replaced).",
+        "Add a job to the tracker. To save a posting from a web page, read the page first (with your own web tools, or fetch_job_posting) and pass the full description as posting_text, along with the page's url. If one with the same URL, or the same company + title, already exists, the new details are merged into it instead of creating a duplicate (notes are added to its notes, not replaced).",
       inputSchema: {
         ...JobFieldsSchema.required({ company: true, title: true }).shape,
         status: JobFieldsSchema.shape.status.describe("Defaults to saved."),
@@ -284,6 +287,38 @@ export function createJobsearchMcpServer(
     safe(async (args) => {
       const { job, merged } = await addJob(userId, { ...args, source: "mcp" });
       return json({ merged, job: jobSummary(job) });
+    }),
+  );
+
+  server.registerTool(
+    "fetch_job_posting",
+    {
+      title: "Fetch a job posting",
+      description:
+        "Read a job posting's web page from the tracker's server. Returns the posting text, plus the company, title, location and salary when the page states them in its structured data. Saves nothing: check the details, take the company and title from the text when they're missing, then call add_job with the url and the full posting text. Pages behind a sign-in (LinkedIn, for example) or that block automated access can't be read this way; read them in the browser instead.",
+      inputSchema: { url: z.string().url().max(2000) },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    safe(async ({ url }) => {
+      await spend(userId, "fetch");
+      const page = await fetchPublicPage(url, { timeoutMs: 10_000, maxBytes: 2_000_000, accept: "text/html,application/xhtml+xml" });
+      if (!page.ok) {
+        return fail(`The site answered ${page.status}${page.status === 403 || page.status === 429 ? ", which usually means it blocks automated access" : ""}. Read the page in the browser and pass its text to add_job instead.`);
+      }
+      const read = readPostingPage(page.body);
+      if (read.text_source === "page_text" && read.posting_text.length < 200) {
+        return fail("The page had almost no text. It may need a sign-in or build itself with scripts. Read it in the browser and pass its text to add_job instead.");
+      }
+      return json({
+        url: page.finalUrl,
+        details: read.details,
+        text_source: read.text_source,
+        posting_text: read.posting_text,
+        next_step:
+          read.text_source === "page_text"
+            ? "This is the whole page's text. Keep only the posting (summary, responsibilities, requirements, pay, benefits), find the company and title, then call add_job."
+            : "Call add_job with these details, the url, and posting_text.",
+      });
     }),
   );
 
