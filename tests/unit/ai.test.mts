@@ -343,6 +343,29 @@ describe("claude (SDK)", () => {
     assert.equal(exactMessage, `<posting>\n${"x".repeat(40_000)}\n</posting>\n\nRun the fitness check.`);
   });
 
+  it("a cached fitness report from a fallback provider is not reused once the chosen one answers", async () => {
+    const db = await getDb();
+    await db.execute("INSERT OR IGNORE INTO users (id, email, name) VALUES (10, 'j@t', 'J')");
+    await upsertUserAIProvider({ userId: 10, provider: "gemini", apiKey: "g-key", isActive: true });
+    await upsertUserAIProvider({ userId: 10, provider: "mistral", apiKey: "m-key", isActive: false });
+    await upsertCandidateDoc(10, "profile", "Built reliable systems.");
+    await upsertCandidateDoc(10, "gaps", "No hard gaps.");
+    const { job } = await addJob(10, { company: "Acme", title: "Engineer", posting_text: "Build reliable systems." });
+    const report = JSON.stringify(FitnessResultSchema.parse({ score: 6, band: "target" }));
+    const mistral = () => json({ choices: [{ message: { tool_calls: [{ function: { arguments: report } }] } }] });
+    const gemini = () => json({ candidates: [{ content: { parts: [{ text: report }] } }] });
+
+    handler = (url) => url.includes("generativelanguage") ? json({ error: { message: "down" } }, 500) : mistral();
+    const fallback = await runAiFitness(10, job);
+    assert.match(fallback.model, /^mistral:/);
+
+    handler = (url) => url.includes("generativelanguage") ? gemini() : mistral();
+    const again = await runAiFitness(10, fallback.job!);
+    assert.equal(again.cached, undefined);
+    assert.match(again.model, /^gemini:/);
+    assert.equal((await runAiFitness(10, again.job!)).cached, true);
+  });
+
   it("labels extraction and authorship calls while disabling thinking only for extraction", async () => {
     const logs: string[] = [];
     const originalLog = console.log;

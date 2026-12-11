@@ -314,7 +314,8 @@ export async function runAiFitness(userId: number | null, job: JobRow, force = f
   if (!force && job.fitness_report) {
     try {
       const saved = JSON.parse(job.fitness_report) as FitnessReport;
-      if (saved.ai_cache_hash === aiCacheHash && saved.ai_model) {
+      // The hash names the provider tried first; failover can save another one's answer under it.
+      if (saved.ai_cache_hash === aiCacheHash && saved.ai_model === `${selectedProvider}:${selectedModel}`) {
         return { result: saved, model: saved.ai_model, job, cached: true };
       }
     } catch { /* An older or invalid report is a cache miss. */ }
