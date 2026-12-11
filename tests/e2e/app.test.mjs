@@ -13,6 +13,12 @@ let jobId;
 
 const job = async (id) => (await app.req("GET", `/api/jobs/${id}`)).data?.job;
 const hydrationErrors = (errors) => errors.filter((e) => /hydrat|did not match|server rendered/i.test(e));
+/** Open a view under the job's Prepare tab: "Resume", "Cover letter" or "Your profile". */
+const prepareView = async (page, view) => {
+  const tab = page.getByRole("button", { name: "Prepare", exact: true });
+  if ((await tab.getAttribute("aria-current")) !== "page") await tab.click();
+  await page.getByRole("group", { name: "Prepare" }).getByRole("button", { name: view, exact: true }).click();
+};
 
 before(async () => {
   app = await startApp();
@@ -118,8 +124,7 @@ describe("a job", () => {
       });
       try {
         await page.goto(`${app.base}/jobs/${jobId}`, { waitUntil: "networkidle" });
-        await page.getByRole("button", { name: /^Resume(?: \(|$)/ }).click();
-        await page.getByRole("radio", { name: "Cover letter" }).click();
+        await prepareView(page, "Cover letter");
         await page.getByRole("status", { name: "Cover letter AI signal: high" }).waitFor();
         assert.equal(coverRequests, 1);
         assert.match(await page.getByRole("status", { name: "Cover letter AI signal: high" }).innerText(), /AI assessed/);
@@ -160,8 +165,7 @@ describe("a job", () => {
       page.on("request", countParse);
       try {
         await page.goto(`${app.base}/jobs/${jobId}`, { waitUntil: "networkidle" });
-        await page.getByRole("button", { name: /^Resume(?: \(|$)/ }).click();
-        await page.getByRole("radio", { name: "Edit & export" }).click();
+        await prepareView(page, "Resume");
         let releaseParse;
         const parseGate = new Promise((resolve) => { releaseParse = resolve; });
         await page.route("**/api/parse-resume", async (route) => {
@@ -179,9 +183,8 @@ describe("a job", () => {
         await page.getByRole("button", { name: /PDF check:.*Re-run check/ }).waitFor();
         assert.equal(parseRequests, 1, "the chip built and checked one PDF");
 
-        await page.getByRole("radio", { name: "Analysis" }).click();
-        await page.getByRole("radio", { name: "Cover letter" }).click();
-        await page.getByRole("radio", { name: "Edit & export" }).click();
+        await prepareView(page, "Cover letter");
+        await prepareView(page, "Resume");
         await page.getByRole("button", { name: /PDF check:.*Re-run check/ }).click();
         await page.getByRole("button", { name: "PDF check: checking. Please wait" }).waitFor();
         await page.getByRole("button", { name: /PDF check:.*Re-run check/ }).waitFor();
@@ -201,9 +204,9 @@ describe("a job", () => {
         const editor = page.locator('[contenteditable="true"]');
         await editor.focus();
         assert.equal(await editor.evaluate((element) => document.activeElement === element), true, "the resume editor has focus");
-        await page.getByRole("radio", { name: "Analysis" }).click();
+        await prepareView(page, "Cover letter");
         assert.equal(await editor.evaluate((element) => document.activeElement === element), false, "switching views blurs the editor");
-        await page.getByRole("radio", { name: "Edit & export" }).click();
+        await prepareView(page, "Resume");
         await page.getByRole("button", { name: /PDF check:.*Re-run check/ }).waitFor();
       } finally {
         page.off("request", countParse);
@@ -215,8 +218,7 @@ describe("a job", () => {
     await ui.step("cancel rewrite check", async () => {
       const { page } = ui;
       await page.goto(`${app.base}/jobs/${jobId}`, { waitUntil: "networkidle" });
-      await page.getByRole("button", { name: /^Resume(?: \(|$)/ }).click();
-      await page.getByRole("radio", { name: "Edit & export" }).click();
+      await prepareView(page, "Resume");
       let releaseCheck;
       const checkGate = new Promise((resolve) => { releaseCheck = resolve; });
       await page.route("**/api/rewrite-resume", async (route) => {
