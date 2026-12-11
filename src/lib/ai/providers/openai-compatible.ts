@@ -1,6 +1,6 @@
-import { AIError } from "../errors";
+import { AIError, aiErrorFromStatus, errorDetail } from "../errors";
 import { jsonInstructions, jsonSchemaOf, parseStructured, postJson, sseTextStream } from "../http";
-import type { AIProviderId, GenerateTextOptions, ProviderAdapter } from "../types";
+import { AI_PROVIDERS, type AIProviderId, type GenerateTextOptions, type ProviderAdapter } from "../types";
 
 // xAI and Mistral both speak the OpenAI chat-completions protocol; they differ
 // only in where they live and how hard they try to land an answer.
@@ -53,6 +53,23 @@ export function openAICompatible(config: OpenAICompatibleConfig): ProviderAdapte
 
   return {
     async testKey(apiKey) {
+      // Listing models succeeds for a key whose account has no plan, so ask for
+      // one token instead: that is the call the app will actually make.
+      let res: Response;
+      try {
+        res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...auth(apiKey) },
+          body: JSON.stringify({ model: AI_PROVIDERS[config.id].defaultModel, messages: chat(undefined, "ping"), max_tokens: 1 }),
+        });
+      } catch {
+        return false;
+      }
+      if (res.ok) return true;
+      if (res.status === 402) throw aiErrorFromStatus(config.id, res.status, errorDetail(await res.text().catch(() => "")));
+      if (res.status === 401 || res.status === 403) return false;
+      // Anything else (a model this plan lacks, a busy server) says nothing
+      // about the key; fall back to checking it can list models.
       try {
         return (await fetch(`${config.baseUrl}/models`, { headers: auth(apiKey) })).ok;
       } catch {

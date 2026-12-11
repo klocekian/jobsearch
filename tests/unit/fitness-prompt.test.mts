@@ -2,8 +2,7 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FitnessReportView } from "@/components/FitnessReportView";
-import { FitnessTab } from "@/components/job-workspace/FitnessTab";
+import { createRequire } from "node:module";
 import type { useFitness } from "@/components/job-workspace/useFitness";
 import type { JobRow } from "@/lib/db/jobs";
 import { FitnessResultSchema } from "@/lib/fitness/schema";
@@ -12,6 +11,13 @@ import {
   buildFitnessPostingMessage,
   buildFitnessUserMessage,
 } from "@/lib/fitness/prompt";
+
+// The UI kit imports CSS modules, which Node can't load. Class names don't matter to these render checks.
+createRequire(import.meta.url).extensions[".css"] = (module) => {
+  module.exports = { __esModule: true, default: new Proxy({}, { get: (_, key) => String(key) }) };
+};
+const { FitnessReportView } = await import("@/components/FitnessReportView");
+const { FitnessTab } = await import("@/components/job-workspace/FitnessTab");
 
 it("keeps the profile prefix byte-identical across postings and places each posting last", () => {
   const profile = "Candidate record";
@@ -43,7 +49,7 @@ it("shows the cached run time and Run again action only after a cache hit", () =
   const runAt = "2026-10-23T12:00:00.000Z";
   const report = FitnessResultSchema.parse({ score: 6 });
   const job = { id: 12, posting_text: "Build systems." } as JobRow;
-  const base = { saved: report, runAt, method: "AI · claude", running: false, saving: false, error: null, notesFlash: false,
+  const base = { saved: report, runAt, method: "AI · claude", running: false, runningAi: false, startedAt: 0, saving: false, error: null, needsAi: false, keyFailed: false, notesFlash: false,
     run: async () => {}, addToNotes: async () => {}, setError: () => {} };
   const render = (cachedRun: { jobId: number; runAt: string } | null) => renderToStaticMarkup(createElement(FitnessTab, {
     job, fitness: { ...base, cachedRun } as ReturnType<typeof useFitness>, withAi: true,

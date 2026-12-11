@@ -2,16 +2,17 @@
 
 import { useConfirm } from "@/hooks/useConfirm";
 import { useEffect, useState } from "react";
-import { Card } from "@astryxdesign/core/Card";
-import { Button } from "@astryxdesign/core/Button";
-import { TextInput } from "@astryxdesign/core/TextInput";
-import { Selector } from "@astryxdesign/core/Selector";
-import { Badge } from "@astryxdesign/core/Badge";
-import { Text } from "@astryxdesign/core/Text";
-import { HStack } from "@astryxdesign/core/Stack";
-import { Link } from "@astryxdesign/core/Link";
-import { Spinner } from "@astryxdesign/core/Spinner";
-import { Banner } from "@astryxdesign/core/Banner";
+import { Card } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
+import { TextInput } from "@/components/ui/TextInput";
+import { Selector } from "@/components/ui/Selector";
+import { Badge } from "@/components/ui/Badge";
+import { Text } from "@/components/ui/Text";
+import { HStack } from "@/components/ui/Stack";
+import { Link } from "@/components/ui/Link";
+import { Spinner } from "@/components/ui/Spinner";
+import { Banner } from "@/components/ui/Banner";
+import { Tooltip } from "@/components/ui/Tooltip";
 import type { AIProviderId } from "@/lib/ai";
 import { apiGet, apiSend, errorMessage } from "@/lib/api-client";
 
@@ -20,6 +21,8 @@ interface ProviderConfig {
   name: string;
   badgeName: string;
   description: string;
+  cost: string;
+  costNote: string;
   defaultModel: string;
   availableModels: string[];
   helpUrl: string;
@@ -28,6 +31,23 @@ interface ProviderConfig {
   isActive: boolean;
   model: string;
   maskedKey: string | null;
+  /** Why the key last failed on a request; null when it works. */
+  error: string | null;
+  errorKind: string | null;
+}
+
+/** The state label for a key that fails, named after what is wrong. */
+function failureLabel(kind: string | null): string {
+  if (kind === "billing") return "No API plan";
+  if (kind === "auth") return "Key rejected";
+  return "Failing";
+}
+
+/** One sentence: what is wrong with the key and how to fix it. */
+function failureText(p: ProviderConfig): string {
+  if (p.errorKind === "billing") return `The key is valid, but the ${p.name} account can't pay for API requests. ${p.costNote} Then check again.`;
+  if (p.errorKind === "auth") return `${p.name} rejected this key. Update it with a new key.`;
+  return p.error ?? "";
 }
 
 export function AIProvidersPanel() {
@@ -98,6 +118,22 @@ export function AIProvidersPanel() {
     }
   };
 
+  const [checking, setChecking] = useState<AIProviderId | null>(null);
+  const handleCheck = async (providerId: AIProviderId) => {
+    setChecking(providerId);
+    setStatusMsg(null);
+    try {
+      const data = await apiSend<{ message?: string }>(`/api/ai/providers/${providerId}`, "POST");
+      setStatusMsg({ type: "success", text: data.message ?? "The key works." });
+    } catch (err: unknown) {
+      setStatusMsg({ type: "error", text: errorMessage(err, "Could not check the key.") });
+    } finally {
+      setChecking(null);
+      await fetchProviders();
+      window.dispatchEvent(new Event("auth-change"));
+    }
+  };
+
   const handleDelete = async (providerId: AIProviderId) => {
     const name = providers.find((p) => p.id === providerId)?.name ?? providerId;
     if (!(await confirm({ title: `Disconnect ${name}?`, description: "Its API key is deleted from your account. You can connect it again later.", actionLabel: "Disconnect" }))) return;
@@ -132,7 +168,7 @@ export function AIProvidersPanel() {
   return (
     <Card>
       <div className="p-5">
-        <Text type="label" display="block" className="mb-1">AI Providers &amp; Keys</Text>
+        <Text type="label" display="block" className="mb-1">AI providers &amp; keys</Text>
         <Text type="supporting" display="block" className="mb-3">
           API keys for in-app AI: cover letters, resume rewrites, fitness checks, and parsing.
           {!hasActive && " Connect one to unlock AI tools."}
@@ -153,6 +189,9 @@ export function AIProvidersPanel() {
           {providers.map((p) => {
             const isEditing = editingId === p.id;
             const isActive = p.isActive && p.isConfigured;
+            const isFailing = p.isConfigured && !!p.errorKind;
+            // Requests skip a failing key and go to the first connected one that works.
+            const standIn = isFailing ? providers.find((o) => o.isConfigured && !o.errorKind && o.id !== p.id) : undefined;
 
             return (
               <div key={p.id} className="px-3 py-2.5">
@@ -160,7 +199,12 @@ export function AIProvidersPanel() {
                   <div className="min-w-0 flex-1">
                     <HStack gap={2} className="items-center">
                       <Text weight="semibold">{p.name}</Text>
-                      {p.isConfigured && (
+                      <Tooltip content={p.costNote}>
+                        <span tabIndex={0} className="text-xs text-secondary">{p.cost}</span>
+                      </Tooltip>
+                      {isFailing ? (
+                        <Badge variant="error" label={failureLabel(p.errorKind)} />
+                      ) : p.isConfigured && (
                         <Badge variant={isActive ? "success" : "neutral"} label={isActive ? "Active" : "Connected"} />
                       )}
                     </HStack>
@@ -171,14 +215,22 @@ export function AIProvidersPanel() {
                         p.description
                       )}
                     </Text>
+                    {isFailing && (
+                      <Text type="supporting" display="block" className="mt-1" style={{ color: "var(--color-error)" }}>
+                        {failureText(p)}
+                        {standIn && ` Until then, AI requests use ${standIn.badgeName}.`}
+                      </Text>
+                    )}
                   </div>
 
                   {!isEditing && (
                     <HStack gap={1} className="shrink-0">
                       {p.isConfigured ? (
                         <>
-                          {!isActive && (
-                            <Button label="Set Active" variant="ghost" size="sm" onClick={() => handleSetActive(p.id)} />
+                          {isFailing ? (
+                            <Button label={checking === p.id ? "Checking…" : "Check again"} variant="ghost" size="sm" onClick={() => handleCheck(p.id)} isDisabled={checking === p.id} />
+                          ) : !isActive && (
+                            <Button label="Set active" variant="ghost" size="sm" onClick={() => handleSetActive(p.id)} />
                           )}
                           <Button label="Update" variant="ghost" size="sm" onClick={() => startEditing(p)} />
                           <Button label="Disconnect" variant="ghost" size="sm" onClick={() => handleDelete(p.id)} />
@@ -231,7 +283,7 @@ export function AIProvidersPanel() {
                       />
                     </HStack>
                     <div className="w-full text-xs text-secondary">
-                      Get a key at{" "}
+                      {p.costNote} Get a key at{" "}
                       <Link href={p.helpUrl} isExternalLink>
                         {new URL(p.helpUrl).hostname}
                       </Link>

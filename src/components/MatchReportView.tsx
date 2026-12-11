@@ -9,15 +9,17 @@ import type {
   AiDetection,
 } from "@/lib/analysis/types";
 import { StatusIcon, ScoreRing } from "./icons";
-import { Button } from "@astryxdesign/core/Button";
-import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
-import { Card } from "@astryxdesign/core/Card";
-import { Spinner } from "@astryxdesign/core/Spinner";
-import { Banner } from "@astryxdesign/core/Banner";
-import { Text } from "@astryxdesign/core/Text";
+import { Button } from "@/components/ui/Button";
+import { SegmentedControl, SegmentedControlItem } from "@/components/ui/SegmentedControl";
+import { Card } from "@/components/ui/Card";
+import { Spinner } from "@/components/ui/Spinner";
+import { Banner } from "@/components/ui/Banner";
+import { Text } from "@/components/ui/Text";
 
-import { Badge } from "@astryxdesign/core/Badge";
-import { ProgressBar } from "@astryxdesign/core/ProgressBar";
+import { Badge } from "@/components/ui/Badge";
+import { ProgressBar } from "@/components/ui/ProgressBar";
+import { Icon } from "@/components/iconstack/Icon";
+import { SortButton, nextSort, sortRows, type Sort } from "@/components/ui/Table";
 
 /** Async state of the LLM-based AI-authorship check (owned by App). */
 export interface AiDetectionState {
@@ -45,10 +47,10 @@ interface MatchReportViewProps {
 
 function SummaryCards({ report }: { report: MatchReport }) {
   const cards = [
-    { label: "Hard Skills", n: report.counts.hardSkillsIssues },
-    { label: "Soft Skills", n: report.counts.softSkillsIssues },
+    { label: "Hard skills", n: report.counts.hardSkillsIssues },
+    { label: "Soft skills", n: report.counts.softSkillsIssues },
     { label: "Searchability", n: report.counts.searchabilityIssues },
-    { label: "Recruiter Tips", n: report.counts.recruiterIssues },
+    { label: "Recruiter tips", n: report.counts.recruiterIssues },
   ];
   return (
     <div className="flex items-center gap-3">
@@ -126,7 +128,22 @@ function SearchabilityTable({ groups }: { groups: SearchabilityGroup[] }) {
   );
 }
 
+type SkillRowData = SkillSection["rows"][number];
+const SKILL_SORTS = {
+  skill: { value: (r: SkillRowData) => r.skill, first: "ascending" },
+  resume: { value: (r: SkillRowData) => (r.state === "missing" ? 0 : r.resumeCount), first: "descending" },
+  job: { value: (r: SkillRowData) => r.jobCount, first: "descending" },
+} as const;
+type SkillSortKey = keyof typeof SKILL_SORTS;
+
 function SkillsTable({ section }: { section: SkillSection }) {
+  // Unsorted, rows keep the report's own order until a header is clicked.
+  const [sort, setSort] = useState<Sort<SkillSortKey> | null>(null);
+  const rows = sort ? sortRows(section.rows, SKILL_SORTS[sort.key].value, sort.direction) : section.rows;
+  const header = (key: SkillSortKey, label: string) => (
+    <SortButton active={sort?.key === key} direction={sort?.direction} onClick={() => setSort(nextSort(sort, key, SKILL_SORTS[key].first))}>{label}</SortButton>
+  );
+  const ariaSort = (key: SkillSortKey) => (sort?.key === key ? sort.direction : undefined);
   return (
     <div className="text-sm">
       {section.rows.length === 0 ? (
@@ -135,13 +152,13 @@ function SkillsTable({ section }: { section: SkillSection }) {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-muted-foreground">
-              <th className="py-1 pr-3 text-xs font-semibold">Skill</th>
-              <th className="px-3 py-1 text-right text-xs font-semibold">Resume</th>
-              <th className="py-1 pl-3 text-right text-xs font-semibold">Job</th>
+              <th className="py-1 pr-3 text-xs font-semibold" aria-sort={ariaSort("skill")}>{header("skill", "Skill")}</th>
+              <th className="px-3 py-1 text-right text-xs font-semibold" aria-sort={ariaSort("resume")}>{header("resume", "Resume")}</th>
+              <th className="py-1 pl-3 text-right text-xs font-semibold" aria-sort={ariaSort("job")}>{header("job", "Job")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {section.rows.map((row) => (
+            {rows.map((row) => (
               <tr key={row.skill}>
                 <td className="py-1.5 pr-3">
                   <span className="inline-flex items-center gap-1.5">
@@ -153,7 +170,7 @@ function SkillsTable({ section }: { section: SkillSection }) {
                   </span>
                 </td>
                 <td className="px-3 py-1.5 text-right tabular-nums text-sm">
-                  {row.state === "missing" ? <Text className="text-rose-700 dark:text-rose-400 text-sm">✕</Text> : <Text className="text-sm">{row.resumeCount}</Text>}
+                  {row.state === "missing" ? <Icon name="x" size={14} className="text-rose-700" aria-label="Missing" role="img" aria-hidden={false} /> : <Text className="text-sm">{row.resumeCount}</Text>}
                 </td>
                 <td className="py-1.5 pl-3 text-right tabular-nums text-sm"><Text className="text-sm">{row.jobCount}</Text></td>
               </tr>
@@ -295,11 +312,11 @@ export function MatchReportView({
           </Section>
 
           <div className="grid gap-x-8 @xl:grid-cols-2">
-            <Section title="Hard Skills" aside={<SkillCounts section={report.hardSkills} />}>
+            <Section title="Hard skills" aside={<SkillCounts section={report.hardSkills} />}>
               <SkillsTable section={report.hardSkills} />
             </Section>
             <Section
-              title="Soft Skills"
+              title="Soft skills"
               aside={<SkillCounts section={report.softSkills} />}
               className="mt-4 border-t border-border pt-4 @xl:mt-0 @xl:border-t-0 @xl:pt-0"
             >
@@ -307,7 +324,7 @@ export function MatchReportView({
             </Section>
           </div>
 
-          <Section title="Recruiter Tips">
+          <Section title="Recruiter tips">
             <RecruiterTable tips={report.recruiterTips} />
           </Section>
         </div>

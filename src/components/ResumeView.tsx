@@ -18,12 +18,12 @@ import { DOC_SURFACE, DocumentField } from "./DocumentField";
 import { combinedContextText, type ContextMaterial } from "@/lib/context";
 import { apiFetch, apiSend, errorMessage, readTextStream } from "@/lib/api-client";
 import type { AiDetection, CheckItem } from "@/lib/analysis/types";
-import { Button } from "@astryxdesign/core/Button";
-import { Banner } from "@astryxdesign/core/Banner";
-import { Badge, type BadgeVariant } from "@astryxdesign/core/Badge";
-import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
+import { Button } from "@/components/ui/Button";
+import { Banner } from "@/components/ui/Banner";
+import { Badge, type BadgeVariant } from "@/components/ui/Badge";
+import { DropdownMenu } from "@/components/ui/DropdownMenu";
 import { useConfirm } from "@/hooks/useConfirm";
-import { Spinner } from "@astryxdesign/core/Spinner";
+import { Spinner } from "@/components/ui/Spinner";
 import { ChevronRightIcon } from "./icons";
 
 interface ResumeViewProps {
@@ -416,7 +416,7 @@ export function ResumeView({
         <h3 className="mb-2 font-semibold text-foreground">Ready to apply</h3>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={READY_BUTTON_CLASS} onClick={runPdfCheck} disabled={exporting.kind === "loading"} aria-label={pdfChecking ? "PDF check: checking. Please wait" : `${pdfLabel}. ${pdfChecks === null ? "Run check" : "Re-run check"}`}>
-            <Badge variant={pdfVariant} className={READY_BADGE_CLASS} icon={pdfChecking ? <Spinner size="sm" shade="inherit" aria-hidden="true" /> : undefined} label={pdfLabel} />
+            <Badge variant={pdfVariant} className={READY_BADGE_CLASS} label={<span className="inline-flex items-center gap-1.5">{pdfChecking && <Spinner size="sm" label="Checking PDF" />}{pdfLabel}</span>} />
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0 text-accent" aria-hidden="true">
               <path d="M16.5 9A6.5 6.5 0 1 0 17 11" />
               <path d="M16.5 4.5V9H12" />

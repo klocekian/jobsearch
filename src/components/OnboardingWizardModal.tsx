@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 import { useStoredValue } from "@/hooks/useStoredValue";
 import { isOnboardingDone, markOnboardingDone } from "@/lib/storage";
-import { Button } from "@astryxdesign/core/Button";
-import { Heading } from "@astryxdesign/core/Heading";
-import { Text } from "@astryxdesign/core/Text";
-import { Badge } from "@astryxdesign/core/Badge";
-import { HStack } from "@astryxdesign/core/Stack";
+import { Button } from "@/components/ui/Button";
+import { Heading } from "@/components/ui/Heading";
+import { Text } from "@/components/ui/Text";
+import { Badge } from "@/components/ui/Badge";
+import { HStack } from "@/components/ui/Stack";
+import { Icon } from "@/components/iconstack/Icon";
+import { Tooltip } from "@/components/ui/Tooltip";
 
 interface OnboardingStep {
   badge: string;
@@ -81,7 +83,7 @@ const STEPS: OnboardingStep[] = [
 
           <div className="flex items-start gap-3 p-3 rounded-lg border border-border bg-subtle">
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-purple-500/10 text-purple-800 dark:text-purple-300 font-bold text-xs">
-              ✍️
+              <Icon name="pencil" size={14} />
             </div>
             <div>
               <Text weight="semibold" display="block">Manual Entry</Text>
@@ -196,7 +198,7 @@ const STEPS: OnboardingStep[] = [
   },
   {
     badge: "Step 5 of 5",
-    title: "Applying, Status Tracking & Notes",
+    title: "Statuses and notes",
     subtitle: "Manage your active pipeline from initial submission to offer.",
     content: (
       <div className="space-y-3.5">
@@ -210,20 +212,20 @@ const STEPS: OnboardingStep[] = [
             <span className="text-[11px] text-secondary">Submitted application</span>
           </div>
           <div className="p-2 rounded border border-purple-500/20 bg-purple-500/5 text-center">
-            <span className="text-xs font-bold text-purple-800 dark:text-purple-300 block">Screen</span>
-            <span className="text-[11px] text-secondary">Recruiter chat</span>
+            <span className="text-xs font-bold text-purple-800 dark:text-purple-300 block">Recruiter screen</span>
+            <span className="text-[11px] text-secondary">First call with a recruiter</span>
           </div>
           <div className="p-2 rounded border border-amber-500/20 bg-amber-500/5 text-center">
             <span className="text-xs font-bold text-amber-800 dark:text-amber-300 block">Interview</span>
-            <span className="text-[11px] text-secondary">Technical / Panel</span>
+            <span className="text-[11px] text-secondary">Technical or panel rounds</span>
           </div>
           <div className="p-2 rounded border border-emerald-500/20 bg-emerald-500/5 text-center">
             <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300 block">Offer</span>
             <span className="text-[11px] text-secondary">Offer extended</span>
           </div>
           <div className="p-2 rounded border border-rose-500/20 bg-rose-500/5 text-center">
-            <span className="text-xs font-bold text-rose-800 dark:text-rose-300 block">Closed</span>
-            <span className="text-[11px] text-secondary">Declined or filled</span>
+            <span className="text-xs font-bold text-rose-800 dark:text-rose-300 block">Rejected</span>
+            <span className="text-[11px] text-secondary">The company said no</span>
           </div>
         </div>
 
@@ -293,7 +295,7 @@ export function OnboardingWizardModal() {
   const isLast = stepIndex === STEPS.length - 1;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
       <div
         className="w-full max-w-2xl rounded-2xl border border-border bg-surface shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
         role="dialog"
@@ -307,13 +309,15 @@ export function OnboardingWizardModal() {
               Step {stepIndex + 1} of {STEPS.length}
             </span>
           </div>
-          <button
-            onClick={close}
-            className="text-secondary hover:text-primary transition-colors p-1 rounded-md text-sm font-medium"
-            aria-label="Close"
-          >
-            ✕
-          </button>
+          <Tooltip content="Close">
+            <button
+              onClick={close}
+              className="text-secondary hover:text-primary transition-colors p-1 rounded-md text-sm font-medium"
+              aria-label="Close"
+            >
+              <Icon name="x" size={16} />
+            </button>
+          </Tooltip>
         </div>
 
         {/* Modal Body */}
@@ -368,7 +372,7 @@ export function OnboardingWizardModal() {
             )}
 
             <Button
-              label={isLast ? "Get Started" : "Next →"}
+              label={isLast ? "Get started" : "Next"}
               variant="primary"
               size="sm"
               onClick={next}

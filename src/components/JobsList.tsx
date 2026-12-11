@@ -4,8 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import type { JobRow } from "@/lib/db/jobs";
-import { STATUS_OPTIONS, statusLabel } from "@/lib/status";
-import { BAND_VARIANTS, bandForScore } from "@/lib/fitness/schema";
+import { ACTIVE_STATUSES, STATUS_OPTIONS, statusLabel } from "@/lib/status";
+import { bandForScore } from "@/lib/fitness/schema";
+import { ScoreHeader, ScoreStrip } from "@/components/ui/ScoreStrip";
 import { formatDate, formatSalary } from "@/lib/format";
 import { useStoredValue } from "@/hooks/useStoredValue";
 import {
@@ -14,36 +15,35 @@ import {
 } from "@/lib/storage";
 import { apiGet, apiSend, errorMessage } from "@/lib/api-client";
 import { JobStatusDot } from "./icons";
-import { Button } from "@astryxdesign/core/Button";
-import { TextInput } from "@astryxdesign/core/TextInput";
-import { Selector } from "@astryxdesign/core/Selector";
-import { Badge } from "@astryxdesign/core/Badge";
-import { Text } from "@astryxdesign/core/Text";
-import { Spinner } from "@astryxdesign/core/Spinner";
-import { Stack, HStack } from "@astryxdesign/core/Stack";
-import { Banner } from "@astryxdesign/core/Banner";
-import { Table, useTableSortable, proportional, pixel } from "@astryxdesign/core/Table";
-import type { TableColumn, TableSortState } from "@astryxdesign/core/Table";
-import { useMediaQuery } from "@astryxdesign/core/hooks";
+import { Icon } from "@/components/iconstack/Icon";
+import { Button } from "@/components/ui/Button";
+import { TextInput } from "@/components/ui/TextInput";
+import { Selector } from "@/components/ui/Selector";
+import { Text } from "@/components/ui/Text";
+import { Spinner } from "@/components/ui/Spinner";
+import { Stack, HStack } from "@/components/ui/Stack";
+import { Banner } from "@/components/ui/Banner";
+import { Table, useTableSortable, proportional, pixel } from "@/components/ui/Table";
+import type { TableColumn, TableSortState } from "@/components/ui/Table";
+import { useMediaQuery } from "@/components/ui/hooks";
 import { ImportSheetModal } from "./ImportSheetModal";
 import { OnboardingWizardModal } from "./OnboardingWizardModal";
+import { Tooltip } from "@/components/ui/Tooltip";
 
-type SortKey = "company" | "title" | "status" | "salary_max" | "location" | "match_score" | "fitness_score" | "created_at" | "applied_at";
+type SortKey = "is_starred" | "company" | "title" | "status" | "salary_max" | "location" | "match_score" | "fitness_score" | "created_at" | "applied_at";
 
 // Bypass the browser cache: /api/jobs allows a short private cache, and lists
 // are refetched right after mutations (restore, confirm, import, status checks).
 const NO_STORE: RequestInit = { cache: "no-store" };
 
-/**
- * ATS match bands: 90+ is the bar a resume is tuned to (see job-activity),
- * 80s are close, below that needs work. A palette apart from the fitness
- * bands, so the two numbers never read as the same kind of thing.
- */
-function matchVariant(score: number): "purple" | "teal" | "error" {
-  if (score >= 90) return "purple";
-  if (score >= 80) return "teal";
-  return "error";
+/** Fit hover: the score and its band, e.g. "8 out of 10: Priority target". */
+function fitHover(score: number): string {
+  const band = bandForScore(score);
+  return `${score} out of 10: ${band.charAt(0).toUpperCase()}${band.slice(1)}`;
 }
+
+// The closed-posting check covers at most this many active jobs (checkActiveJobs' limit).
+const POSTING_CHECK_LIMIT = 50;
 
 interface JobsListProps {
   /** The page's full list, newest first (null until it loads) — the default view. */
@@ -176,10 +176,10 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
         action: "confirm",
         job_ids: autoClosedJobs.map((j) => j.id),
       });
-      setImportMsg(`Saved — ${data.confirmed} job${data.confirmed === 1 ? " stays" : "s stay"} closed.`);
+      setImportMsg(`${data.confirmed} job${data.confirmed === 1 ? " stays" : "s stay"} marked Posting closed.`);
       fetchJobs();
     } catch {
-      setImportMsg("Failed to save closed jobs.");
+      setImportMsg("Could not save the change. Try again.");
     } finally {
       setConfirming(false);
     }
@@ -190,11 +190,11 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
     try {
       const data = await apiSend<{ restored?: number }>("/api/jobs/check-status", "POST", { action: "undo" });
       if (data.restored) {
-        setImportMsg(`Successfully restored ${data.restored} job${data.restored === 1 ? "" : "s"} back to their active pipeline statuses.`);
+        setImportMsg(`Restored ${data.restored} job${data.restored === 1 ? "" : "s"} to the status ${data.restored === 1 ? "it" : "they"} had before.`);
         fetchJobs();
       }
     } catch {
-      setImportMsg("Failed to restore jobs.");
+      setImportMsg("Could not restore the jobs. Try again.");
     } finally {
       setRestoring(false);
     }
@@ -208,8 +208,10 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
     router.replace(`/jobs?${params}`, { scroll: false });
   };
 
+  const [checking, setChecking] = useState(false);
+  const checkablePostings = Math.min(POSTING_CHECK_LIMIT, (allJobs ?? []).filter((j) => j.url && ACTIVE_STATUSES.has(j.status)).length);
   const checkClosed = useCallback(async () => {
-    window.dispatchEvent(new CustomEvent("jobs-action-status", { detail: { checking: true } }));
+    setChecking(true);
     setImportMsg("");
     try {
       const data = await apiSend<{ checked?: number; closed?: number; closedJobs?: { company: string; title?: string; reason?: string }[] }>(
@@ -217,28 +219,18 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
       );
       if (data.closed && data.closed > 0) {
         const names = data.closedJobs?.map((j) => `${j.company}${j.title ? ` — ${j.title}` : ""}`).join(", ") ?? "";
-        setImportMsg(`Checked ${data.checked} jobs — ${data.closed} closed and marked${names ? `: ${names}` : ""}.`);
+        setImportMsg(`Checked ${data.checked} postings. ${data.closed} ${data.closed === 1 ? "has" : "have"} closed and ${data.closed === 1 ? "is" : "are"} now marked Posting closed${names ? `: ${names}` : ""}.`);
         fetchJobs();
       } else {
-        setImportMsg(`Checked ${data.checked ?? 0} active jobs — all postings are still open.`);
+        setImportMsg(`Checked ${data.checked ?? 0} postings. All are still open.`);
       }
     } catch {
-      setImportMsg("Failed to check job URLs.");
+      setImportMsg("Could not check the postings. Try again.");
     } finally {
-      window.dispatchEvent(new CustomEvent("jobs-action-status", { detail: { checking: false } }));
+      setChecking(false);
     }
   }, [fetchJobs]);
 
-  useEffect(() => {
-    const handleImport = () => { setIsImportModalOpen(true); };
-    const handleCheckClosed = () => { checkClosed(); };
-    window.addEventListener("jobs-action-import", handleImport);
-    window.addEventListener("jobs-action-check-closed", handleCheckClosed);
-    return () => {
-      window.removeEventListener("jobs-action-import", handleImport);
-      window.removeEventListener("jobs-action-check-closed", handleCheckClosed);
-    };
-  }, [checkClosed]);
 
   const handleSortChange = (newSort: TableSortState<string>) => {
     if (newSort.length === 0) return;
@@ -283,15 +275,22 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
   const allColumns: TableColumn<JobRow & Record<string, unknown>>[] = [
     {
       key: "is_starred",
-      header: "★",
+      header: <><Icon name="star" size={13} /><span className="sr-only">Shortlisted</span></>,
       width: pixel(40),
+      sortable: true,
+      firstDirection: "descending",
       renderCell: (job) => (
-        <button
-          onClick={(e) => { e.preventDefault(); toggleStar(job); }}
-          className={`text-lg leading-none transition ${job.is_starred ? "text-amber-600 dark:text-amber-400" : "text-disabled hover:text-amber-600 dark:hover:text-amber-400"}`}
-        >
-          {job.is_starred ? "★" : "☆"}
-        </button>
+        <Tooltip content={job.is_starred ? "Remove from shortlist" : "Add to shortlist"}>
+          <button
+            type="button"
+            onClick={(e) => { e.preventDefault(); toggleStar(job); }}
+            aria-label={`${job.is_starred ? "Remove" : "Add"} ${job.company} ${job.title} ${job.is_starred ? "from" : "to"} shortlist`}
+            aria-pressed={!!job.is_starred}
+            className={`flex cursor-pointer rounded p-0.5 transition ${job.is_starred ? "text-amber-600" : "text-disabled hover:text-amber-600"}`}
+          >
+            <Icon name="star" size={16} fill={job.is_starred ? "currentColor" : "none"} />
+          </button>
+        </Tooltip>
       ),
     },
     {
@@ -319,14 +318,13 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
     {
       key: "status",
       header: "Status",
-      width: pixel(isMobile ? 110 : 150),
+      width: pixel(isMobile ? 130 : 172),
       sortable: true,
       renderCell: (job) => (
         <Selector
           label="Status"
           isLabelHidden
           size="sm"
-          startIcon={<JobStatusDot status={job.status} />}
           options={STATUS_OPTIONS.map((s) => ({ value: s.value, label: s.label, icon: <JobStatusDot status={s.value} /> }))}
           value={job.status}
           onChange={(v) => changeStatus(job, v)}
@@ -338,6 +336,7 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
       header: "Salary",
       width: proportional(1.2),
       sortable: true,
+      firstDirection: "descending",
       renderCell: (job) => <Text>{formatSalary(job)}</Text>,
     },
     {
@@ -350,26 +349,24 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
     {
       // The pursuit score: the number that makes a recommendation.
       key: "fitness_score",
-      header: "Fitness",
-      width: pixel(90),
+      header: <ScoreHeader label="Fit" />,
+      width: pixel(96),
       sortable: true,
+      firstDirection: "descending",
       renderCell: (job) =>
         job.fitness_score != null
-          ? <Badge variant={BAND_VARIANTS[bandForScore(job.fitness_score)] ?? "neutral"} label={`${job.fitness_score}/10`} />
+          ? <ScoreStrip value={job.fitness_score} max={10} hover={fitHover(job.fitness_score)} />
           : <Text>—</Text>,
     },
     {
       key: "match_score",
-      header: "ATS Match",
-      width: pixel(90),
+      header: <ScoreHeader label="Resume match" />,
+      width: pixel(110),
       sortable: true,
+      firstDirection: "descending",
       renderCell: (job) =>
         job.match_score != null
-          ? (
-            <span title={job.match_resume_name ? `Scored with: ${job.match_resume_name}` : undefined}>
-              <Badge variant={matchVariant(job.match_score)} label={`${job.match_score}%`} />
-            </span>
-          )
+          ? <ScoreStrip value={job.match_score} max={100} hover={`${job.match_score} out of 100${job.match_resume_name ? `, scored with ${job.match_resume_name}` : ""}`} />
           : <Text>—</Text>,
     },
     {
@@ -377,6 +374,7 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
       header: "Added",
       width: pixel(80),
       sortable: true,
+      firstDirection: "descending",
       renderCell: (job) => <Text>{formatDate(job.created_at)}</Text>,
     },
     {
@@ -384,6 +382,7 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
       header: "Applied",
       width: pixel(80),
       sortable: true,
+      firstDirection: "descending",
       renderCell: (job) => <Text>{formatDate(job.applied_at)}</Text>,
     },
   ];
@@ -399,8 +398,8 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
   ];
 
   return (
-    <div className="flex flex-col" style={{ "--table-header-top": `${56 + toolbarHeight}px` } as React.CSSProperties}>
-      <div ref={toolbarRef} className="sticky top-[56px] z-20 bg-surface border-b border-border/40 py-2.5 before:absolute before:-top-4 before:left-0 before:right-0 before:h-4 before:bg-surface">
+    <div className="flex flex-col" style={{ "--table-header-top": `${58 + toolbarHeight}px` } as React.CSSProperties}>
+      <div ref={toolbarRef} className="sticky top-[58px] z-20 bg-[var(--color-background-subtle)] py-2.5 before:absolute before:-top-4 before:left-0 before:right-0 before:h-4 before:bg-[var(--color-background-subtle)] max-md:static">
         <Stack gap={3} className="shrink-0">
           <HStack gap={3} className="flex-wrap items-center">
             <TextInput
@@ -421,44 +420,47 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
               className="w-36"
             />
             <label className="flex cursor-pointer items-center gap-1.5 text-sm select-none">
-              <input type="checkbox" checked={starredOnly} onChange={(e) => setStarredOnly(e.target.checked)} className="accent-amber-400" />
-              <span className={starredOnly ? "text-amber-700 dark:text-amber-400 font-medium" : "text-secondary"}>★ Starred</span>
+              <input type="checkbox" checked={starredOnly} onChange={(e) => setStarredOnly(e.target.checked)} className="accent-amber-500" />
+              <span className={`inline-flex items-center gap-1 ${starredOnly ? "text-amber-700 font-medium" : "text-secondary"}`}><Icon name="star" size={13} fill={starredOnly ? "currentColor" : "none"} />Shortlisted</span>
             </label>
+            <span className="ml-auto flex items-center gap-2">
+              <Button label={checking ? "Checking…" : `Check ${checkablePostings} posting${checkablePostings === 1 ? "" : "s"}`} variant="ghost" size="sm" icon={<Icon name="refresh" size={13} />} onClick={checkClosed} isDisabled={checking} />
+              <Button label="Import from Google Sheet" variant="secondary" size="sm" icon={<Icon name="upload" size={13} />} onClick={() => setIsImportModalOpen(true)} />
+            </span>
           </HStack>
 
           {showAutoClosed && (
             <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-900 dark:text-amber-100">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="text-sm">
-                  ⚠️ <strong>{autoClosedJobs.length}</strong> job{autoClosedJobs.length === 1 ? " was" : "s were"} recently marked closed by an automated check — the posting looks to be taken down. Check it before restoring.
+                <span className="flex items-start gap-2 text-sm">
+                  <Icon name="alert-triangle" size={16} className="mt-px" />
+                  <span><strong>{autoClosedJobs.length}</strong> job{autoClosedJobs.length === 1 ? " was" : "s were"} marked Posting closed by an automatic check, because the posting seems to have been taken down. Check before you keep the change.</span>
                 </span>
                 <HStack gap={2} className="items-center">
                   <Button
-                    label={confirming ? "Saving…" : "This looks correct. Save."}
+                    label={confirming ? "Saving…" : "Keep as Posting closed"}
                     variant="primary"
                     size="sm"
                     onClick={confirmAutoClosed}
                     isDisabled={confirming || restoring}
                   />
                   <Button
-                    label={restoring ? "Restoring…" : "Restore to active pipeline"}
+                    label={restoring ? "Restoring…" : `Restore ${autoClosedJobs.length} job${autoClosedJobs.length === 1 ? "" : "s"}`}
                     variant="secondary"
                     size="sm"
                     onClick={undoAutoClosed}
                     isDisabled={restoring || confirming}
                   />
-                  <button
-                    type="button"
-                    onClick={dismissAutoClosed}
-                    aria-label="Dismiss"
-                    title="Dismiss"
-                    className="rounded p-1 text-amber-900/80 hover:bg-amber-500/15 hover:text-amber-900 dark:text-amber-100/80 dark:hover:text-amber-100 cursor-pointer"
-                  >
-                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <line x1="18" y1="6" x2="6" y2="18" />
-                      <line x1="6" y1="6" x2="18" y2="18" />
-                    </svg>
-                  </button>
+                  <Tooltip content="Dismiss">
+                    <button
+                      type="button"
+                      onClick={dismissAutoClosed}
+                      aria-label="Dismiss"
+                      className="rounded p-1 text-amber-900/80 hover:bg-amber-500/15 hover:text-amber-900 dark:text-amber-100/80 dark:hover:text-amber-100 cursor-pointer"
+                    >
+                      <Icon name="x" size={16} />
+                    </button>
+                  </Tooltip>
                 </HStack>
               </div>
               <ul className="mt-2 space-y-1 text-sm">
@@ -470,7 +472,7 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
                     <span className="text-xs text-amber-900/80 dark:text-amber-100/80">was {j.previous_status && statusLabel(j.previous_status)}</span>
                     {j.url && (
                       <a href={j.url} target="_blank" rel="noopener noreferrer" className="text-xs font-medium underline hover:no-underline">
-                        View posting ↗
+                        View posting <Icon name="arrow-up-right" size={12} />
                       </a>
                     )}
                   </li>
@@ -495,8 +497,9 @@ export function JobsList({ allJobs, setAllJobs, refreshAllJobs }: JobsListProps)
             <Text type="supporting">Add a job manually, import from your Google Sheet, or paste a job posting URL.</Text>
           </Stack>
         ) : (
-          <div className="sticky-table-header">
+          <div className="rounded-md border border-border bg-surface">
             <Table
+              isScrollable={isMobile}
               data={jobs as (JobRow & Record<string, unknown>)[]}
               columns={columns}
               idKey="id"

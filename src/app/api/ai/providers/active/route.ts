@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/api-auth";
-import { setActiveAIProvider } from "@/lib/db/ai-providers";
-import { type AIProviderId, AI_PROVIDERS } from "@/lib/ai";
+import { getUserAIProviders, setActiveAIProvider } from "@/lib/db/ai-providers";
+import { type AIProviderId, AI_PROVIDERS, checkUserAIProvider, isAccountFailure } from "@/lib/ai";
 
 export const POST = withUser(async (request, userId) => {
   try {
@@ -10,6 +10,13 @@ export const POST = withUser(async (request, userId) => {
 
     if (!provider || !AI_PROVIDERS[provider]) {
       return NextResponse.json({ error: "Invalid provider" }, { status: 400 });
+    }
+
+    // A key known to be failing is checked first, so it isn't made active only to fail again.
+    const row = (await getUserAIProviders(userId)).find((p) => p.provider === provider);
+    if (row && isAccountFailure(row.last_error_kind)) {
+      const error = await checkUserAIProvider(userId, provider);
+      if (error) return NextResponse.json({ error }, { status: 400 });
     }
 
     await setActiveAIProvider(userId, provider);

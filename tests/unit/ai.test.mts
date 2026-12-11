@@ -87,9 +87,11 @@ describe("credentials", () => {
   });
 
   it("uses Sonnet when no model is set and keeps an explicit Opus choice", async () => {
-    await upsertUserAIProvider({ userId: 5, provider: "claude", apiKey: "sk-ant-default", isActive: true });
+    // Its own user: user 5 is reserved for the failover suite's provider mix.
+    await (await getDb()).execute("INSERT OR IGNORE INTO users (id, email, name) VALUES (11, 'k@t', 'K')");
+    await upsertUserAIProvider({ userId: 11, provider: "claude", apiKey: "sk-ant-default", isActive: true });
     await upsertUserAIProvider({ userId: 6, provider: "claude", apiKey: "sk-ant-opus", model: "claude-opus-5", isActive: true });
-    assert.equal((await ai.resolveAICredentials(5)).model, "claude-sonnet-5");
+    assert.equal((await ai.resolveAICredentials(11)).model, "claude-sonnet-5");
     assert.equal((await ai.resolveAICredentials(6)).model, "claude-opus-5");
   });
 
@@ -134,11 +136,21 @@ describe("gemini", () => {
     assert.equal(Object.hasOwn(calls[0].body, "callLabel"), false);
   });
 
+  it("a busy model (503) hands the request to the other Flash model", async () => {
+    handler = (url) => url.includes("gemini-3.8-flash")
+      ? json({ error: { message: "This model is currently experiencing high demand." } }, 503)
+      : json({ candidates: [{ content: { parts: [{ text: '{"score": 6, "note": "ok"}' }] } }] });
+    const res = await ai.generateStructured(1, opts);
+    assert.deepEqual([res.data, res.model], [{ score: 6, note: "ok" }, "gemini-3.6-flash"]);
+    // One retry on the busy model, then the other one.
+    assert.deepEqual(calls.map((c) => c.url.match(/gemini-[\d.]+-flash/)?.[0]), ["gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.6-flash"]);
+  });
+
   it("a rejected key is auth / 502 — our own 401 means not signed in", async () => {
     handler = () => json({ error: { message: "API key not valid" } }, 401);
     const err = await failure(ai.generateStructured(1, opts));
     assert.deepEqual([err.kind, ai.aiErrorStatus(err)], ["auth", 502]);
-    assert.match(err.message, /Profile > AI/);
+    assert.match(err.message, /Settings > AI & connectors/);
   });
 
   it("an answer of the wrong shape is bad_output", async () => {
@@ -173,12 +185,82 @@ describe("mistral (OpenAI-compatible)", () => {
   it("a bad key fails once instead of walking the fallback list", async () => {
     handler = () => json({ message: "Unauthorized" }, 401);
     assert.equal((await failure(ai.generateStructured(1, opts))).kind, "auth");
-    assert.equal(calls.length, 1);
+    assert.equal(calls.filter((c) => c.url.includes("mistral.ai")).length, 1);
+  });
+
+  it("an account with no plan (402) fails once with a plain reason", async () => {
+    handler = () => json({ message: "You need a subscription to access this API." }, 402);
+    const err = await failure(ai.generateStructured(1, opts));
+    assert.equal(err.kind, "billing");
+    assert.match(err.message, /can't pay for API requests/);
+    assert.equal(calls.filter((c) => c.url.includes("mistral.ai")).length, 1);
+  });
+
+  it("checking a key catches an account with no plan, even though it can list models", async () => {
+    handler = (url) => url.endsWith("/models") ? json({ data: [] }) : json({ message: "You need a subscription to access this API." }, 402);
+    assert.equal((await failure(ai.testProviderKey("mistral", "m-key"))).kind, "billing");
+    handler = (url) => url.endsWith("/models") ? json({ data: [] }) : json({ message: "Unauthorized" }, 401);
+    assert.equal(await ai.testProviderKey("mistral", "m-key"), false);
+    handler = () => json({ choices: [{ message: { content: "p" } }] });
+    assert.equal(await ai.testProviderKey("mistral", "m-key"), true);
   });
 
   it("streams server-sent events as text", async () => {
     handler = () => new Response('data: {"choices":[{"delta":{"content":"a"}}]}\n\ndata: {"choices":[{"delta":{"content":"b"}}]}\n\ndata: [DONE]\n\n');
     assert.equal(await new Response((await ai.streamText(1, { prompt: "x" })).stream).text(), "ab");
+  });
+});
+
+describe("a failing key falls back to another connected provider", () => {
+  // User 5 has Mistral (active, no plan) and Gemini (works).
+  before(async () => {
+    const db = await getDb();
+    await db.execute("INSERT OR IGNORE INTO users (id, email, name) VALUES (5, 'e@t', 'E')");
+    await upsertUserAIProvider({ userId: 5, provider: "gemini", apiKey: "g-key", isActive: false });
+    await upsertUserAIProvider({ userId: 5, provider: "mistral", apiKey: "m-key", isActive: true });
+  });
+  const gemini = () => json({ candidates: [{ content: { parts: [{ text: '{"score": 8, "note": "ok"}' }] } }] });
+  const noPlan = () => json({ message: "You need a subscription to access this API." }, 402);
+  const row = async (provider: string) =>
+    (await (await getDb()).execute({ sql: "SELECT is_active, last_error_kind FROM user_ai_providers WHERE user_id = 5 AND provider = ?", args: [provider] })).rows[0];
+
+  it("answers with Gemini, records why Mistral failed, and makes Gemini active", async () => {
+    handler = (url) => url.includes("mistral.ai") ? noPlan() : gemini();
+    const res = await ai.generateStructured(5, opts);
+    assert.deepEqual([res.provider, res.data], ["gemini", { score: 8, note: "ok" }]);
+    assert.deepEqual({ ...(await row("mistral")) }, { is_active: 0, last_error_kind: "billing" });
+    assert.equal((await row("gemini")).is_active, 1);
+    const status = await ai.getUserAIStatus(5);
+    assert.deepEqual([status.providerName, status.connected, status.failing], ["Gemini", true, undefined]);
+  });
+
+  it("goes straight to the working provider next time", async () => {
+    handler = (url) => url.includes("mistral.ai") ? noPlan() : gemini();
+    await ai.generateStructured(5, opts);
+    assert.equal(calls.filter((c) => c.url.includes("mistral.ai")).length, 0);
+  });
+
+  it("when every key fails, the sidebar says so and the error is the chosen provider's", async () => {
+    for (const k of ["GEMINI_API_KEY", "GROK_API_KEY", "XAI_API_KEY", "MISTRAL_API_KEY", "ANTHROPIC_API_KEY"]) delete env[k];
+    handler = (url) => url.includes("mistral.ai") ? noPlan() : json({ error: { message: "API key not valid" } }, 401);
+    const err = await failure(ai.generateStructured(5, opts));
+    assert.equal(err.kind, "auth");
+    const status = await ai.getUserAIStatus(5);
+    assert.deepEqual([status.connected, status.failing], [false, true]);
+  });
+
+  it("checking a fixed key clears its failure", async () => {
+    handler = () => json({ choices: [{ message: { content: "p" } }] });
+    assert.equal(await ai.checkUserAIProvider(5, "mistral"), null);
+    assert.equal((await row("mistral")).last_error_kind, null);
+  });
+
+  it("a passing outage tries the next provider but records nothing", async () => {
+    await upsertUserAIProvider({ userId: 5, provider: "gemini", apiKey: "g-key", isActive: true });
+    handler = (url) => url.includes("generativelanguage") ? json({ error: { message: "down" } }, 500) : json({ choices: [{ message: { tool_calls: [{ function: { arguments: '{"score": 1, "note": "m"}' } }] } }] });
+    const res = await ai.generateStructured(5, opts);
+    assert.equal(res.provider, "mistral");
+    assert.deepEqual({ ...(await row("gemini")) }, { is_active: 1, last_error_kind: null });
   });
 });
 
@@ -350,5 +432,20 @@ describe("claude (SDK)", () => {
     const err = await failure(ai.generateStructured(2, opts));
     assert.deepEqual([err.kind, ai.aiErrorStatus(err)], ["rate_limit", 429]);
     assert.equal((await failure(ai.streamText(2, { prompt: "x" }))).kind, "rate_limit");
+  });
+});
+
+describe("disconnecting Claude", () => {
+  it("also forgets a Claude key kept on the user, so it stops showing as connected", async () => {
+    const db = await getDb();
+    await db.execute("INSERT OR IGNORE INTO users (id, email, name, anthropic_token) VALUES (9, 'i@t', 'I', 'sk-ant-old')");
+    await upsertUserAIProvider({ userId: 9, provider: "claude", apiKey: "sk-ant-new", isActive: true });
+    await upsertUserAIProvider({ userId: 9, provider: "gemini", apiKey: "g-key", isActive: false });
+    const { deleteUserAIProvider } = await import("@/lib/db/ai-providers");
+    const { getUserById } = await import("@/lib/db/users");
+    await deleteUserAIProvider(9, "claude");
+    const user = await getUserById(9);
+    const left = await ai.listUserAIProviders(user!);
+    assert.deepEqual(left.map((p) => [p.provider, p.is_active]), [["gemini", 1]]);
   });
 });

@@ -2,12 +2,12 @@
 
 import { useRef, useState } from "react";
 import type { CheckItem } from "@/lib/analysis/types";
-import { Banner } from "@astryxdesign/core/Banner";
+import { Banner } from "@/components/ui/Banner";
 import { readResumeFile } from "@/lib/extract";
 import { apiSend, errorMessage } from "@/lib/api-client";
 import type { ResumeRow } from "@/lib/db/resumes";
-import { Button } from "@astryxdesign/core/Button";
-import { Selector } from "@astryxdesign/core/Selector";
+import { Button } from "@/components/ui/Button";
+import { Selector } from "@/components/ui/Selector";
 
 interface ResumePickerProps {
   resumes: ResumeRow[];

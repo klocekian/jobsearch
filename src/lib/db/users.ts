@@ -68,6 +68,16 @@ export async function updateUserTokens(id: number, tokens: {
   });
 }
 
+/** Forget the user's Claude sign-in or pasted Claude key (the older place a Claude key was kept). */
+export async function clearUserTokens(id: number): Promise<void> {
+  const db = await getDb();
+  await db.execute({
+    sql: `UPDATE users SET anthropic_token = NULL, refresh_token = NULL, token_expires = NULL,
+          updated_at = datetime('now') WHERE id = ?`,
+    args: [id],
+  });
+}
+
 export async function getProfileData(id: number): Promise<Record<string, unknown> | null> {
   const user = await getUserById(id);
   if (!user?.profile_data) return null;

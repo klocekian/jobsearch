@@ -12,7 +12,7 @@ import {
 import { getCandidateProfiles } from "@/lib/db/candidate-docs";
 import { getDefaultResume } from "@/lib/db/resumes";
 import { looksLikeHtml, normalizePostingText } from "@/lib/html-text";
-import { STATUS_OPTIONS, TERMINAL_STATUSES } from "@/lib/status";
+import { ACTIVE_STATUSES, STATUS_OPTIONS, TERMINAL_STATUSES } from "@/lib/status";
 import { checkJobStatus, type JobCheckResult } from "@/lib/job-status-check";
 import { evaluateFitnessDeterministic } from "@/lib/fitness/deterministic";
 import { FitnessResultSchema, type FitnessReport, type FitnessResult } from "@/lib/fitness/schema";
@@ -21,6 +21,7 @@ import { FITNESS_SYSTEM_PROMPT, MAX_POSTING_CHARS, buildFitnessCachePrefix, buil
 import { normalizeFitnessPayload } from "@/lib/fitness/normalize";
 import { generateStructured, resolveAICredentials, type AIUsage } from "@/lib/ai";
 import { spend } from "@/lib/rate-limit";
+import { parseDomainInput } from "@/lib/company-domain";
 
 // The job rules both front doors share: the API routes (the app and the
 // extension) and the MCP tools. Callers load the job with the user's id first
@@ -31,8 +32,7 @@ import { spend } from "@/lib/rate-limit";
 
 export const STATUS_VALUES = STATUS_OPTIONS.map((s) => s.value) as [string, ...string[]];
 
-/** Still in play: worth checking whether the posting is up, counted as active in summaries. */
-export const ACTIVE_STATUSES = new Set(["saved", "applying", "applied", "interview", "interview2", "onsite", "offer"]);
+export { ACTIVE_STATUSES };
 
 /**
  * Fields that ride along with a status change: moving to "applied" stamps
@@ -73,6 +73,9 @@ export const JobFieldsSchema = z.object({
   posting_text: z.string().describe("The full job description. Needed for ATS match and fitness checks."),
   notes: z.string(),
   applied_at: z.string().max(50).nullable().describe("YYYY-MM-DD"),
+  company_domain: z.string().max(300)
+    .refine((v) => parseDomainInput(v) !== undefined, "Enter the company's website, such as aha.io.")
+    .describe("The company's own website, such as aha.io, for its logo. Empty to look it up again."),
 }).partial();
 
 export type JobFields = z.infer<typeof JobFieldsSchema>;
@@ -95,6 +98,7 @@ export async function addJob(
 ): Promise<{ job: JobRow; merged: boolean }> {
   const insert: JobInsert = { ...definedOnly(fields), user_id: userId };
   if (insert.posting_text) insert.posting_text = normalizePostingText(insert.posting_text);
+  if (insert.company_domain !== undefined) insert.company_domain = parseDomainInput(insert.company_domain ?? "") ?? null;
   if (insert.status) Object.assign(insert, statusChangeUpdates(insert.status, undefined, { appliedAtGiven: !!insert.applied_at }));
 
   const existing = await findMatchingJob(userId, fields);
@@ -126,6 +130,8 @@ async function mergeInto(existing: JobRow, incoming: JobInsert): Promise<JobRow>
       updates[key] = newVal;
     }
   }
+  // A better link can lead to the website an earlier lookup couldn't find.
+  if (updates.url && existing.company_domain === "") updates.company_domain = null;
   // Notes are added to, never replaced — they may hold the user's own writing.
   const notes = incoming.notes?.trim();
   if (notes && !existing.notes.includes(notes)) {
@@ -144,9 +150,10 @@ export async function editJob(
   job: JobRow,
   changes: JobFields & { is_starred?: number; append_note?: string },
 ): Promise<JobRow | null> {
-  const { append_note, ...fields } = changes;
+  const { append_note, company_domain, ...fields } = changes;
   const updates: JobUpdate = definedOnly(fields);
   if (typeof updates.posting_text === "string") updates.posting_text = normalizePostingText(updates.posting_text);
+  Object.assign(updates, companyDomainUpdate(job, updates, company_domain));
   if (append_note) {
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
     const base = (updates.notes ?? job.notes).trimEnd();
@@ -157,6 +164,22 @@ export async function editJob(
   }
   if (Object.keys(updates).length === 0) return null;
   return (await updateJob(job.id, updates)) ?? null;
+}
+
+/**
+ * A website the user typed wins, and clearing it asks for a fresh lookup. Otherwise
+ * a new company name, or a new link where the last lookup found nothing, asks for
+ * one too: the logo shown follows the job.
+ */
+function companyDomainUpdate(job: JobRow, updates: JobUpdate, typed: string | undefined): JobUpdate {
+  if (typed !== undefined) {
+    const domain = parseDomainInput(typed) ?? null;
+    return domain === job.company_domain ? {} : { company_domain: domain };
+  }
+  const companyChanged = updates.company !== undefined && updates.company !== job.company;
+  const urlChanged = updates.url !== undefined && updates.url !== job.url;
+  if (companyChanged || (urlChanged && !job.company_domain)) return { company_domain: null };
+  return {};
 }
 
 // ── Posting checks ──────────────────────────────────────────────────────────
