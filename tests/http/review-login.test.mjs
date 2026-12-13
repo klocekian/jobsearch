@@ -26,7 +26,17 @@ describe("review sign-in off", () => {
 
 describe("review sign-in on", () => {
   let app;
-  before(async () => { app = await startApp({ env: { REVIEW_LOGIN_PASSWORD: PASSWORD } }); });
+  before(async () => {
+    app = await startApp({
+      env: {
+        REVIEW_LOGIN_PASSWORD: PASSWORD,
+        // A fake server key at a closed port: "unavailable" means the server key was tried.
+        ANTHROPIC_API_KEY: "sk-ant-test-not-a-real-key",
+        ANTHROPIC_BASE_URL: "http://127.0.0.1:9",
+        SERVER_AI_EMAILS: "owner@test.com",
+      },
+    });
+  });
   after(() => app?.stop());
 
   it("shows the form", async () => {
@@ -51,5 +61,14 @@ describe("review sign-in on", () => {
     assert.equal(data.full_name, "Jordan Avery");
     const row = await app.db.execute("SELECT email FROM users WHERE email = 'reviewer@job.fieldlines.io'");
     assert.equal(row.rows.length, 1);
+
+    // The review account may use the server's AI keys without being in SERVER_AI_EMAILS.
+    const ai = await fetch(`${app.base}/api/cover-letter`, {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ resumeText: "r", jobText: "j" }),
+    });
+    assert.equal(ai.status, 503);
+    assert.equal((await ai.json()).code, "unavailable");
   });
 });

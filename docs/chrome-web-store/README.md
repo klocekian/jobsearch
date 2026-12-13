@@ -30,8 +30,7 @@ The listing links to it, and the reviewer will open it.
 
 ## 3. Prepare the review account (required)
 
-Set `REVIEW_LOGIN_PASSWORD` in production and add `reviewer@job.fieldlines.io` to
-`SERVER_AI_EMAILS` (see `reviewer-test-instructions.md`). Reviewers then sign in at
+Set `REVIEW_LOGIN_PASSWORD` in production (see `reviewer-test-instructions.md`). Reviewers then sign in at
 `/login/review` instead of with Google. Also check that the Google OAuth consent screen is
 **In production**, not Testing, so real users can sign in.
 

@@ -9,8 +9,8 @@ reviewers get a password sign-in instead.
 Reviewers sign in with a password at https://job.fieldlines.io/login/review, which opens a
 shared account (`reviewer@job.fieldlines.io`, "Jordan Avery") with made-up Application Fields.
 It is on only while `REVIEW_LOGIN_PASSWORD` (16 characters or more) is set in the production
-environment; without it the page and route answer 404. The account's email is in
-`SERVER_AI_EMAILS`, so "Re-extract with AI" works without a key of its own.
+environment; without it the page and route answer 404. While it is on, the account may use the
+server's AI keys, so "Re-extract with AI" works without a key of its own.
 
 To turn it off after approval, remove `REVIEW_LOGIN_PASSWORD` from the Vercel project and redeploy.
 
