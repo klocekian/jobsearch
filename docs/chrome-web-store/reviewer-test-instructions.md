@@ -1,35 +1,28 @@
 # Test instructions tab
 
-The extension does nothing useful while signed out, and the only way to sign in is Google. A
-reviewer who can't sign in will reject the extension for "functionality could not be verified".
-So set up a review account before you submit.
+The extension does nothing useful while signed out, and users sign in with Google. A reviewer
+who can't sign in will reject the extension for "functionality could not be verified", so
+reviewers get a password sign-in instead.
 
-## Set up the review account (once)
+## The review account
 
-1. Create a new Gmail account just for review, e.g. `jobsearch.review@gmail.com`.
-   - Turn **off** 2-step verification, and don't add a recovery phone. Reviewers sign in from
-     unfamiliar locations, and a verification prompt locks them out.
-   - Sign in from a private window once, to accept Google's welcome screens.
-2. If the Google OAuth consent screen for job.fieldlines.io is still in **Testing** mode, add
-   this account as a test user. Better: publish the consent screen to **In production**, because
-   in Testing mode real users can't sign in either.
-3. Add the account to `SERVER_AI_EMAILS` in the production environment so "Re-extract with AI"
-   works without a key of its own. (Alternative: connect an AI provider key on the review
-   account's Profile → AI page. It will be billed to you.)
-4. Sign in at https://job.fieldlines.io with the account, finish onboarding, and fill in
-   **Profile → Application Fields** with made-up details (name, email, phone, city, LinkedIn).
-   Without them, the Fill tab shows "Add a resume or fill in Application Fields".
-5. Clip one or two postings, so the "Recent clips" list isn't empty.
+Reviewers sign in with a password at https://job.fieldlines.io/login/review, which opens a
+shared account (`reviewer@job.fieldlines.io`, "Jordan Avery") with made-up Application Fields.
+It is on only while `REVIEW_LOGIN_PASSWORD` (16 characters or more) is set in the production
+environment; without it the page and route answer 404. While it is on, the account may use the
+server's AI keys, so "Re-extract with AI" works without a key of its own.
+
+To turn it off after approval, remove `REVIEW_LOGIN_PASSWORD` from the Vercel project and redeploy.
 
 ## Text for the "Test instructions" field
 
-Put the account's email and password in the dashboard's username and password fields. Paste
-this into the additional-instructions box:
+Put `reviewer` in the dashboard's username field and the review password in the password
+field. Paste this into the additional-instructions box:
 
 ```
-This extension saves job postings to the user's Job Search account at https://job.fieldlines.io, and fills job application forms from that account. A test account is provided (sign in with Google using the username and password above).
+This extension saves job postings to the user's Job Search account at https://job.fieldlines.io, and fills job application forms from that account. A test account is provided.
 
-1. In a new tab, go to https://job.fieldlines.io and click "Start with Google". Use the test account. The extension uses this sign-in session, so sign in first.
+1. In a new tab, go to https://job.fieldlines.io/login/review and enter the password above. This signs you in to a test account with made-up details. The extension uses this sign-in session, so sign in first.
 
 CLIP
 2. Open any public job posting. Examples:

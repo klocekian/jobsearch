@@ -15,6 +15,7 @@ import { RateLimitError, spend } from "@/lib/rate-limit";
 import { claudeAdapter } from "./providers/claude";
 import { geminiAdapter } from "./providers/gemini";
 import { grokAdapter, mistralAdapter } from "./providers/openai-compatible";
+import { REVIEW_USER, reviewLoginEnabled } from "@/lib/review-login";
 
 export * from "./types";
 export { AIError, aiErrorStatus, type AIErrorKind } from "./errors";
@@ -101,8 +102,10 @@ export function supportedModel(provider: AIProviderId, model: string | null | un
  * in production only the emails in SERVER_AI_EMAILS (comma-separated) get them;
  * everyone else connects their own provider. Unset outside production means
  * everyone, so local development keeps working with keys from .env.local.
+ * The Chrome Web Store review account also gets them while its sign-in is on.
  */
 export function mayUseServerAI(email: string | null | undefined): boolean {
+  if (email && reviewLoginEnabled() && email.toLowerCase() === REVIEW_USER.email) return true;
   const allowed = process.env.SERVER_AI_EMAILS;
   if (!allowed) return process.env.NODE_ENV !== "production";
   if (!email) return false;
