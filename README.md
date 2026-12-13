@@ -72,6 +72,10 @@ pnpm build && pnpm test:http   # API + MCP against `next start` on a throwaway S
 pnpm test:e2e      # the built app in headless Chrome (needs Google Chrome installed)
 ```
 
+After changing the fit check's instructions (`src/lib/fitness/prompt.ts`), also run
+`pnpm exec tsx --tsconfig tsconfig.json tests/fitness/calibrate.mts`. It scores made-up candidates
+and postings with Claude Code on your own plan, so it isn't part of CI.
+
 `tests/http` covers sign-in and per-user ownership on every route, the shared job rules through
 both the API and the MCP endpoint, and the server-AI-key allowlist. `tests/e2e` drives the
 pages in a browser: no render or hydration errors, onboarding, list sort, the auto-closed banner,
