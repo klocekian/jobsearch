@@ -11,6 +11,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Claude and ChatGPT can now edit and delete resumes and the documents saved under a job.",
       "Claude and ChatGPT can now read a job posting from a link and save it to your tracker, even without their own web access.",
       "Claude and ChatGPT can now update your application fields and the search direction, feedback and learning notes on the Prepare page.",
+      "The fit check with AI now takes your limits and preferences, such as travel, office days, level and industry, from your own candidate profile.",
       "When your chosen AI provider rejects its key or its account has no plan, AI requests now use your next connected provider, and Settings says what is wrong.",
       "Added a guide to using Job Search from Claude, linked from the home page and from the app's sidebar.",
       "The screen for connecting Claude or ChatGPT now says everything the app will be able to read, change and delete.",

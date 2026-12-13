@@ -139,12 +139,17 @@ export default function ClaudeGuidePage() {
           fit check needs both.
         </p>
         <p>
+          Both also hold what you want from a job. Put the level, industries and location you&rsquo;re looking for in the
+          positive profile. Put anything you won&rsquo;t accept, such as heavy travel or five days a week in the office, in
+          the negative profile under the heading &ldquo;Hard stops&rdquo;. The fit check marks those jobs Do not pursue.
+        </p>
+        <p>
           Add a resume in <Link href="/profile?tab=resumes" className="underline">Settings, under Resumes</Link>, then
           ask Claude to help you write them:
         </p>
         <div className="mt-2">
           <Ask>
-            Read my resume in Job Search, then interview me one question at a time about my experience and my gaps. When
+            Read my resume in Job Search, then interview me one question at a time about my experience, my gaps, what I want and what I won&rsquo;t accept. When
             we&rsquo;re done, draft my positive and negative profiles, and save them once I approve.
           </Ask>
         </div>
