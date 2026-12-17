@@ -56,7 +56,7 @@ export const FitnessResultSchema = z.object({
     .default(""),
   logistics_note: z
     .string()
-    .describe("One or two lines: corridor status, arrangement, negotiation potential. Light touch.")
+    .describe("One or two lines: location, arrangement, and how they compare with what the candidate wants. Light touch.")
     .default(""),
   stated_minimums: z
     .array(RequirementSchema)
@@ -112,7 +112,7 @@ export const BAND_ORDER = [
 ] as const;
 
 /**
- * Both bands mean apply — the band sets prep depth, not whether he applies.
+ * Both bands mean apply — the band sets prep depth, not whether to apply.
  * Colors are deliberately distinct from the ATS score's palette so the two
  * numbers never read as the same kind of thing.
  */

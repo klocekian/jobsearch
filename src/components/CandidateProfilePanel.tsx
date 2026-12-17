@@ -18,8 +18,9 @@ import { MAX_SIGN_OFF_CHARS, MAX_VOICE_PROFILE_CHARS } from "@/lib/writing/voice
  * Editor for the two documents the fitness check runs against.
  *
  * These are not resumes. The positive profile is the fact canon — what can be
- * claimed directly. The negative profile is what he does not have, split into
- * hard gaps and reframable gaps with their standing reframes.
+ * claimed directly. The negative profile is what the candidate does not have,
+ * split into hard gaps and reframable gaps with their standing reframes, plus
+ * the hard stops: conditions they won't accept.
  *
  * The negative profile is the asset here. No commercial match tool has one,
  * which is why none of them can produce a MISS: they score similarity, and
@@ -31,6 +32,11 @@ const SAMPLE_PROFILE_MD = `# Candidate Fact Canon (Positive Profile)
 ## Summary & Core Positioning
 - Technical Lead & Principal/Senior Software Engineer with 8+ years experience designing, building, and operating high-scale cloud platforms and web applications.
 - Track record of leading architecture migrations, scaling multi-tenant SaaS systems, and mentoring engineering teams.
+
+## Target Roles & Preferences
+- **Level**: Staff or Principal engineer, or a hands-on tech lead role.
+- **Industries, in order**: developer tools, then health care, then anything else.
+- **Location**: Remote preferred; hybrid in Denver is fine.
 
 ## Core Disciplines & Expertise
 - **Languages**: TypeScript, JavaScript, Python, Go, SQL, HTML/CSS
@@ -270,7 +276,7 @@ export function CandidateProfilePanel({ embedded = false }: CandidateProfilePane
 
       <ProfileDoc
         title="Positive profile (the fact canon)"
-        help={`Verified figures, ownership scope, technologies actually held. Last saved ${fmt(docs?.profile_updated_at ?? null)}.`}
+        help={`Verified figures, ownership scope, technologies actually held, and the level, industries and location you want. Last saved ${fmt(docs?.profile_updated_at ?? null)}.`}
         value={profile}
         draft={profileDraft}
         saving={saving}
@@ -339,7 +345,7 @@ export function CandidateProfilePanel({ embedded = false }: CandidateProfilePane
 
       <ProfileDoc
         title="Negative profile (gaps and standing reframes)"
-        help={`Keep this current. Every posting or interview that surfaces something you don't have earns a line — it is the one part of this that can't be regenerated. Last saved ${fmt(docs?.gaps_updated_at ?? null)}.`}
+        help={`Keep this current. Every posting or interview that surfaces something you don't have earns a line — it is the one part of this that can't be regenerated. List anything you won't accept, such as heavy travel, under a Hard stops heading. Last saved ${fmt(docs?.gaps_updated_at ?? null)}.`}
         value={gaps}
         draft={gapsDraft}
         saving={saving}

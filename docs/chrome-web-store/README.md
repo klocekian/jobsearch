@@ -30,9 +30,9 @@ The listing links to it, and the reviewer will open it.
 
 ## 3. Prepare the review account (required)
 
-Follow `reviewer-test-instructions.md`: a dedicated Gmail account without 2-step verification,
-added to `SERVER_AI_EMAILS`, with application fields filled in. Also check that the Google OAuth
-consent screen is **In production**, not Testing.
+Set `REVIEW_LOGIN_PASSWORD` in production (see `reviewer-test-instructions.md`). Reviewers then sign in at
+`/login/review` instead of with Google. Also check that the Google OAuth consent screen is
+**In production**, not Testing, so real users can sign in.
 
 ## 4. Package
 
