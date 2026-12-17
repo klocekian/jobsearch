@@ -6,6 +6,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-12-14",
+    changes: [
+      "Resume PDFs now come in a Lucid template you can pick, and the app flags text that would parse badly and blocks export until it is fixed.",
+      "Moved the resume workflow into the Resume tab.",
+      "Added a Ready to apply status, with chips you can act on, and corrected the fit badge scale.",
+      "Cover letters and tailored resumes are now checked for AI-sounding phrases and fixed, using your saved writing voice.",
+      "Cover letters have a selectable length and a sign-off, and each rewrite stage can be cancelled.",
+      "Fit checks are cheaper and faster: an unchanged posting reuses its last AI result, and the app warns when a long posting was cut short.",
+      "Claude now uses Sonnet by default.",
+      "The rule-based fit score ignores filler words and matches gaps more accurately.",
+    ],
+  },
+  {
     date: "2026-12-07",
     changes: [
       "Claude and ChatGPT can now edit and delete resumes and the documents saved under a job.",

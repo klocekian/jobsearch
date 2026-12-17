@@ -55,7 +55,7 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
   const fitness = useFitness({ jobId, job, setJob, updateJob, refetchJob: fetchJob });
   const match = useMatchAnalysis({ jobId, job, setJob, resumeText, savedResumes });
   const { analyzed } = match;
-  const aiDetection = useAiDetection(analyzed);
+  const aiDetection = useAiDetection(analyzed ? { text: analyzed.resumeText, heuristic: analyzed.report.aiDetection, documentType: "resume" } : null);
   const [withAi, setWithAi] = useWithAi();
   const [analyzing, setAnalyzing] = useState(false);
 
@@ -311,7 +311,8 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
 
           {toolsSubTab === "profile" && <CandidateProfilePanel embedded />}
 
-          {toolsSubTab === "resume" && (
+          {/* Kept mounted so the working copy survives switching to Cover letter and back. */}
+          <div hidden={toolsSubTab !== "resume"}>
             <>
               {resumeUploadError && <Banner status="error" title={resumeUploadError} />}
               {resumeText.trim() ? (
@@ -326,6 +327,11 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
                   jobTitle={job.title}
                   missingSkills={analyzed?.report.highlights.missing ?? []}
                   aiDetection={aiDetection.data}
+                  aiDetectionSource={aiDetection.source}
+                  aiDetectionPending={aiDetection.pending}
+                  fitnessScore={fitness.saved?.score}
+                  matchScore={analyzed?.report.score}
+                  onGoToTab={setRightTab}
                   materials={materials}
                   onMaterialsChange={setMaterials}
                   onSaved={onResumeSaved}
@@ -338,7 +344,7 @@ export function JobWorkspace({ jobId }: { jobId: number }) {
                 </>
               )}
             </>
-          )}
+          </div>
 
           {toolsSubTab === "cover" && (
             <CoverLetterView

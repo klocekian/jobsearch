@@ -14,7 +14,7 @@ export function resumeToMarkdown(d: ResumeData): string {
   if (d.summary.trim()) out.push("", "## Summary", "", d.summary.trim());
 
   const experience = d.experience.filter(
-    (e) => e.role || e.company || e.dates || e.bullets.some((b) => b.trim())
+    (e) => e.role || e.company || e.dates || e.bullets.some((b) => b.trim()) || e.groups?.some((g) => g.label.trim() || g.bullets.some((b) => b.trim()))
   );
   if (experience.length) {
     out.push("", "## Experience");
@@ -22,6 +22,10 @@ export function resumeToMarkdown(d: ResumeData): string {
       const title = [e.role, e.company].map((x) => x.trim()).filter(Boolean).join(" — ");
       out.push("", e.dates.trim() ? `**${title || "Role"}** · ${e.dates.trim()}` : `**${title || "Role"}**`);
       for (const b of e.bullets.map((x) => x.trim()).filter(Boolean)) out.push(`- ${b}`);
+      for (const group of e.groups ?? []) {
+        if (group.label.trim()) out.push(`### ${group.label.trim()}`);
+        for (const b of group.bullets.map((x) => x.trim()).filter(Boolean)) out.push(`- ${b}`);
+      }
     }
   }
 

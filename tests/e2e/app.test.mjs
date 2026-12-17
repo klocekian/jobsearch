@@ -13,6 +13,12 @@ let jobId;
 
 const job = async (id) => (await app.req("GET", `/api/jobs/${id}`)).data?.job;
 const hydrationErrors = (errors) => errors.filter((e) => /hydrat|did not match|server rendered/i.test(e));
+/** Open a view under the job's Prepare tab: "Resume", "Cover letter" or "Your profile". */
+const prepareView = async (page, view) => {
+  const tab = page.getByRole("button", { name: "Prepare", exact: true });
+  if ((await tab.getAttribute("aria-current")) !== "page") await tab.click();
+  await page.getByRole("group", { name: "Prepare" }).getByRole("button", { name: view, exact: true }).click();
+};
 
 before(async () => {
   app = await startApp();
@@ -93,6 +99,41 @@ describe("jobs list", () => {
 });
 
 describe("a job", () => {
+  it("shows an assessed AI signal for a saved cover letter", async () => {
+    await ui.step("cover letter AI signal", async () => {
+      const { page } = ui;
+      const letter = "I built billing tools for Acme and worked with the support team.";
+      await app.req("PUT", "/api/candidate-docs", { body: { signOff: "Regards,\n\nAvery Lee" } });
+      await page.goto(`${app.base}/jobs`, { waitUntil: "networkidle" });
+      await page.evaluate(({ id, text }) => {
+        localStorage.setItem(`jobsearch.coverletter.v3.${id}`, JSON.stringify({
+          letter: text, interests: "", date: "October 26, 2026",
+          contact: { name: "Jane Doe", address: "", email: "", phone: "", website: "" },
+        }));
+      }, { id: jobId, text: letter });
+      let coverRequests = 0;
+      await page.route("**/api/ai-detection", async (route) => {
+        const body = route.request().postDataJSON();
+        if (body.coverLetterText) {
+          assert.equal(body.coverLetterText, letter);
+          coverRequests++;
+          await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+            confidence: 78, band: "high", patterns: [],
+          }) });
+        } else await route.continue();
+      });
+      try {
+        await page.goto(`${app.base}/jobs/${jobId}`, { waitUntil: "networkidle" });
+        await prepareView(page, "Cover letter");
+        await page.getByRole("status", { name: "Cover letter AI signal: high" }).waitFor();
+        assert.equal(coverRequests, 1);
+        assert.match(await page.getByRole("status", { name: "Cover letter AI signal: high" }).innerText(), /AI assessed/);
+        assert.equal(await page.getByLabel("Sign-off").innerText(), "Regards,\n\nAvery Lee");
+      } finally {
+        await page.unroute("**/api/ai-detection");
+      }
+    });
+  });
   it("changing the status saves it", async () => {
     await ui.step("status", async () => {
       const { page } = ui;
@@ -113,6 +154,94 @@ describe("a job", () => {
       await page.getByRole("button", { name: "Analyze" }).first().click();
       for (let i = 0; i < 20 && (await job(jobId)).fitness_score == null; i++) await page.waitForTimeout(250);
       assert.equal(typeof (await job(jobId)).fitness_score, "number");
+    });
+  });
+
+  it("reuses a checked PDF after switching Resume views", async () => {
+    await ui.step("checked PDF reuse", async () => {
+      const { page } = ui;
+      let parseRequests = 0;
+      const countParse = (request) => { if (request.url().includes("/api/parse-resume")) parseRequests++; };
+      page.on("request", countParse);
+      try {
+        await page.goto(`${app.base}/jobs/${jobId}`, { waitUntil: "networkidle" });
+        await prepareView(page, "Resume");
+        let releaseParse;
+        const parseGate = new Promise((resolve) => { releaseParse = resolve; });
+        await page.route("**/api/parse-resume", async (route) => {
+          await parseGate;
+          await route.continue();
+        });
+        try {
+          await page.getByRole("button", { name: /PDF check: not checked\. Run check/ }).click();
+          const checking = page.getByRole("button", { name: "PDF check: checking. Please wait" });
+          await checking.getByText("PDF check: checking…").waitFor();
+          assert.equal(await checking.isDisabled(), true);
+        } finally {
+          releaseParse();
+        }
+        await page.getByRole("button", { name: /PDF check:.*Re-run check/ }).waitFor();
+        assert.equal(parseRequests, 1, "the chip built and checked one PDF");
+
+        await prepareView(page, "Cover letter");
+        await prepareView(page, "Resume");
+        await page.getByRole("button", { name: /PDF check:.*Re-run check/ }).click();
+        await page.getByRole("button", { name: "PDF check: checking. Please wait" }).waitFor();
+        await page.getByRole("button", { name: /PDF check:.*Re-run check/ }).waitFor();
+        assert.equal(parseRequests, 1, "re-running the check reused parsed data for unchanged text");
+
+        const downloaded = page.waitForEvent("download");
+        await page.getByRole("button", { name: "Download", exact: true }).click();
+        await page.getByRole("menuitem", { name: "PDF" }).click();
+        const confirm = page.getByRole("button", { name: "Download anyway" });
+        const next = await Promise.race([downloaded.then(() => "download"), confirm.waitFor().then(() => "confirm")]);
+        if (next === "confirm") await confirm.click();
+        assert.match((await downloaded).suggestedFilename(), /\.pdf$/);
+        assert.equal(parseRequests, 1, "Download saved the already-checked PDF");
+
+        const resumeToolbar = page.getByRole("button", { name: /^(?:Generate|Regenerate)$/ }).locator("xpath=../..");
+        await resumeToolbar.getByRole("button", { name: "Edit", exact: true }).click();
+        const editor = page.locator('[contenteditable="true"]');
+        await editor.focus();
+        assert.equal(await editor.evaluate((element) => document.activeElement === element), true, "the resume editor has focus");
+        await prepareView(page, "Cover letter");
+        assert.equal(await editor.evaluate((element) => document.activeElement === element), false, "switching views blurs the editor");
+        await prepareView(page, "Resume");
+        await page.getByRole("button", { name: /PDF check:.*Re-run check/ }).waitFor();
+      } finally {
+        page.off("request", countParse);
+      }
+    });
+  });
+
+  it("can cancel the resume rewrite while checking wording", async () => {
+    await ui.step("cancel rewrite check", async () => {
+      const { page } = ui;
+      await page.goto(`${app.base}/jobs/${jobId}`, { waitUntil: "networkidle" });
+      await prepareView(page, "Resume");
+      let releaseCheck;
+      const checkGate = new Promise((resolve) => { releaseCheck = resolve; });
+      await page.route("**/api/rewrite-resume", async (route) => {
+        const body = route.request().postDataJSON();
+        if (body.mode === "draft") {
+          await route.fulfill({ status: 200, contentType: "text/plain", body: "Jane Doe\nEngineer\nBuilt TypeScript tools for 24 teams." });
+        } else {
+          await checkGate;
+          try { await route.fulfill({ status: 200, contentType: "text/plain", body: body.currentText }); } catch { /* Fetch was aborted. */ }
+        }
+      });
+      try {
+        await page.getByRole("button", { name: "Generate", exact: true }).click();
+        await page.getByRole("status").filter({ hasText: /Checking wording/ }).waitFor();
+        const cancel = page.getByRole("button", { name: "Cancel", exact: true });
+        assert.equal(await cancel.isEnabled(), true);
+        await cancel.click();
+        await page.getByRole("button", { name: "Generate", exact: true }).waitFor();
+        assert.equal(await page.getByRole("status").filter({ hasText: /Checking wording/ }).count(), 0);
+      } finally {
+        releaseCheck();
+        await page.unroute("**/api/rewrite-resume");
+      }
     });
   });
 

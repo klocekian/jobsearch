@@ -1,6 +1,6 @@
 "use client";
 
-import type { FitnessResult, FitnessRequirement } from "@/lib/fitness/schema";
+import type { FitnessReport, FitnessRequirement } from "@/lib/fitness/schema";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
@@ -85,7 +85,7 @@ function Section({
 }
 
 export interface FitnessReportViewProps {
-  result: FitnessResult;
+  result: FitnessReport;
   runAt?: string | null;
   model?: string | null;
   /**
@@ -113,6 +113,15 @@ export function FitnessReportView({
   return (
     // One rule between sections, no boxes.
     <div className="divide-y divide-border pb-6 text-sm [&>*]:py-4 [&>*:first-child]:pt-0">
+      {result.posting_truncated && (
+        <div>
+          <Banner
+            status="warning"
+            title="Only part of this posting was analyzed"
+            description={`The posting has ${result.posting_original_length?.toLocaleString() ?? "more than 40,000"} characters. The AI check used the first 40,000, so requirements near the end may be missing from this result.`}
+          />
+        </div>
+      )}
       {result.hard_stop.triggered && (
         <div>
           <Banner

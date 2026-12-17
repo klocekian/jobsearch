@@ -49,6 +49,8 @@ export async function extractJobPosting(
     schema: JobExtractSchema,
     schemaName: "JobExtractResult",
     maxTokens: 4096,
+    callLabel: "job_extraction",
+    thinking: "off",
   });
   return data.jobTitle.trim() || data.jobDescription.trim() ? data : null;
 }

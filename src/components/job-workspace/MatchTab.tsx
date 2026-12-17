@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { JobRow } from "@/lib/db/jobs";
 import type { ResumeRow } from "@/lib/db/resumes";
 import { MatchReportView, type AiDetectionState } from "../MatchReportView";
+import { AtsPreview } from "../AtsPreview";
 import { Button } from "@/components/ui/Button";
 import { Banner } from "@/components/ui/Banner";
 import { ResumePicker } from "./ResumePicker";
@@ -30,7 +31,7 @@ interface MatchTabProps {
   /** Why the last "with AI" fit check failed, if it did. */
   aiError: string | null;
   onAnalyze: () => void;
-  /** Open the picked resume in Tools to tailor it. */
+  /** Open the picked resume in Resume → Edit & export to tailor it. */
   onEdit: () => void;
 }
 
@@ -78,6 +79,7 @@ export function MatchTab({
       {needsAi && <ConnectAiBanner />}
       {aiError && !analyzing && <Banner status="error" title={aiError} />}
       {analyzing && <AiProgress startedAt={startedAt} />}
+      {resumeText.trim() && <AtsPreview resumeText={resumeText} />}
 
       {analyzed ? (
         <MatchReportView

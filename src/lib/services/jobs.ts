@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { createHash } from "node:crypto";
 import {
   createJob,
   findMatchingJob,
@@ -14,11 +15,11 @@ import { looksLikeHtml, normalizePostingText } from "@/lib/html-text";
 import { ACTIVE_STATUSES, STATUS_OPTIONS, TERMINAL_STATUSES } from "@/lib/status";
 import { checkJobStatus, type JobCheckResult } from "@/lib/job-status-check";
 import { evaluateFitnessDeterministic } from "@/lib/fitness/deterministic";
-import { FitnessResultSchema, type FitnessResult } from "@/lib/fitness/schema";
+import { FitnessResultSchema, type FitnessReport, type FitnessResult } from "@/lib/fitness/schema";
 import type { MatchReport } from "@/lib/analysis/types";
-import { FITNESS_SYSTEM_PROMPT, buildFitnessUserMessage } from "@/lib/fitness/prompt";
+import { FITNESS_SYSTEM_PROMPT, MAX_POSTING_CHARS, buildFitnessCachePrefix, buildFitnessPostingMessage } from "@/lib/fitness/prompt";
 import { normalizeFitnessPayload } from "@/lib/fitness/normalize";
-import { generateStructured } from "@/lib/ai";
+import { generateStructured, resolveAICredentials, type AIUsage } from "@/lib/ai";
 import { spend } from "@/lib/rate-limit";
 import { parseDomainInput } from "@/lib/company-domain";
 
@@ -250,7 +251,7 @@ export function completeFitnessResult(raw: FitnessResult, job: JobRow): FitnessR
   };
 }
 
-type FitnessRun = { result: FitnessResult; model: string; job: JobRow | undefined };
+type FitnessRun = { result: FitnessReport; model: string; job: JobRow | undefined; usage?: AIUsage; cached?: true };
 
 /** Make a fitness report the job's current one. */
 export function saveFitnessResult(job: Pick<JobRow, "id">, result: FitnessResult): Promise<JobRow | undefined> {
@@ -295,19 +296,43 @@ export async function runRuleBasedFitness(userId: number | null, job: JobRow): P
 }
 
 /** The full reasoned check with the user's AI provider. Throws MissingCandidateDocsError first if it can't be grounded. */
-export async function runAiFitness(userId: number | null, job: JobRow): Promise<FitnessRun> {
+export async function runAiFitness(userId: number | null, job: JobRow, force = false): Promise<FitnessRun> {
   const posting = postingOf(job);
+  const truncation = posting.length > MAX_POSTING_CHARS
+    ? { posting_truncated: true as const, posting_original_length: posting.length }
+    : {};
   const { profile, gaps } = await requireCandidateDocs(userId);
-  const { data, model, provider } = await generateStructured(userId, {
+  const cachePrefix = buildFitnessCachePrefix({ profile, gaps });
+  const prompt = buildFitnessPostingMessage(posting);
+  const { provider: selectedProvider, model: selectedModel } = await resolveAICredentials(userId);
+  const aiCacheHash = createHash("sha256")
+    .update(JSON.stringify([
+      FITNESS_SYSTEM_PROMPT, cachePrefix, prompt, `${selectedProvider}:${selectedModel}`,
+      job.company, job.title, job.location, job.salary_text,
+    ]))
+    .digest("hex");
+  if (!force && job.fitness_report) {
+    try {
+      const saved = JSON.parse(job.fitness_report) as FitnessReport;
+      // The hash names the provider tried first; failover can save another one's answer under it.
+      if (saved.ai_cache_hash === aiCacheHash && saved.ai_model === `${selectedProvider}:${selectedModel}`) {
+        return { result: saved, model: saved.ai_model, job, cached: true };
+      }
+    } catch { /* An older or invalid report is a cache miss. */ }
+  }
+  const { data, model, provider, usage } = await generateStructured(userId, {
     system: FITNESS_SYSTEM_PROMPT,
-    prompt: buildFitnessUserMessage({ profile, gaps, posting }),
+    cachePrefix,
+    prompt,
+    callLabel: "fitness",
+    thinking: "off",
     schema: FitnessResultSchema,
     schemaName: "FitnessResult",
     normalize: normalizeFitnessPayload,
     // The report is long and the model reasons through every requirement.
     maxTokens: 8192,
   });
-  const result = completeFitnessResult(data, job);
   const label = `${provider}:${model}`;
-  return { result, model: label, job: await saveFitnessResult(job, result) };
+  const result: FitnessReport = { ...completeFitnessResult(data, job), ...truncation, ai_cache_hash: aiCacheHash, ai_model: label };
+  return { result, model: label, usage, job: await saveFitnessResult(job, result) };
 }

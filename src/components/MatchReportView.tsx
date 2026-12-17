@@ -24,8 +24,12 @@ import { SortButton, nextSort, sortRows, type Sort } from "@/components/ui/Table
 /** Async state of the LLM-based AI-authorship check (owned by App). */
 export interface AiDetectionState {
   status: "loading" | "done" | "error";
-  /** LLM result when done; heuristic fallback on error; may be null while loading. */
+  /** Current assessment, prior assessment while updating, or heuristic fallback. */
   data: AiDetection | null;
+  /** Origin of the displayed data. Optional for existing consumers. */
+  source?: "assessed" | "quick";
+  /** A request for the current resume text is scheduled or in flight. */
+  pending?: boolean;
 }
 
 export type ReportSubTab = "match" | "ai";

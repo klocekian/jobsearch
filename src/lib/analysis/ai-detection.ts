@@ -7,6 +7,8 @@
 
 import type { AiDetection, AiPattern } from "./types";
 import { bulletLines, sentences, words } from "./text";
+import { AI_DETECTOR_PHRASES, AI_TELL_CATALOG } from "../writing/ai-tells";
+import { lintProse } from "../writing/lint-prose";
 
 function variance(nums: number[]): number {
   if (nums.length < 2) return 0;
@@ -14,30 +16,17 @@ function variance(nums: number[]): number {
   return nums.reduce((a, b) => a + (b - mean) ** 2, 0) / nums.length;
 }
 
-// Negative parallelism / antithesis — the classic LLM cadence.
-const ANTITHESIS_RES: RegExp[] = [
-  /\bit'?s not\b[^.?!\n]{1,80}?\bit'?s\b/gi, // "it's not X, it's Y"
-  /\bnot just\b[^.?!\n]{1,80}?\bbut\b/gi, // "not just X, but Y"
-  /\bnot only\b[^.?!\n]{1,80}?\bbut\b/gi, // "not only X but (also) Y"
-  /\b(?:isn'?t|aren'?t|wasn'?t)\b[^.?!\n]{1,80}?\bit'?s\b/gi, // "isn't about X, it's Y"
-  /\bnot (?:about|merely|simply)\b[^.?!\n]{1,80}?\b(?:but|it'?s)\b/gi,
-];
+const ANTITHESIS_IDS = new Set(["not-just-but", "not-only-but-also", "its-not-its", "isnt-about-its", "legacy-antithesis"]);
+const LEGACY_IDS = new Set(["legacy-words", "legacy-openers", "detector-stock-phrases"]);
+const AI_PHRASES = AI_DETECTOR_PHRASES;
+const ANTITHESIS_RES = AI_TELL_CATALOG.filter((entry) => ANTITHESIS_IDS.has(entry.id))
+  .map((entry) => entry.matcher).filter((matcher): matcher is RegExp => matcher instanceof RegExp);
 
-// AI-tell vocabulary and stock openers (curated from common LLM output).
-const AI_PHRASES = [
-  "delve", "leverage", "leveraging", "tapestry", "testament to", "underscore",
-  "pivotal", "realm", "resonate", "seamless", "seamlessly", "robust", "holistic",
-  "myriad", "plethora", "elevate", "unlock", "navigate the landscape",
-  "in today's", "ever-evolving", "ever-changing", "fast-paced", "cutting-edge",
-  "game-changer", "game-changing", "best-in-class", "at the intersection of",
-  "what excites me most", "i'm thrilled", "i'm excited to", "passionate about",
-  "deeply committed", "wide range of", "meticulous", "meticulously",
-];
-
-export function detectAiAuthorship(resumeText: string): AiDetection {
+export function detectAiAuthorship(resumeText: string, documentType: "resume" | "cover-letter" = "resume"): AiDetection {
   const patterns: AiPattern[] = [];
   const prose = bulletLines(resumeText); // prose lines, contact/headers excluded
   const sents = sentences(resumeText);
+  const catalogHits = lintProse(resumeText, { strict: documentType === "cover-letter" }).hits;
 
   // 1. Antithesis / negative parallelism ("it's not X, it's Y").
   const antithesisHits: string[] = [];
@@ -56,14 +45,18 @@ export function detectAiAuthorship(resumeText: string): AiDetection {
   // 2. AI buzzwords and stock openers.
   const phraseAlt = AI_PHRASES.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
   const phraseRe = new RegExp(`(?<![A-Za-z])(?:${phraseAlt})(?![A-Za-z])`, "gi");
-  const phraseHits = [...resumeText.matchAll(phraseRe)].map((m) => m[0].toLowerCase());
-  const phraseSignal = Math.min(100, phraseHits.length * 18);
+  const phraseMatches = [...resumeText.matchAll(phraseRe)];
+  const phraseHits = phraseMatches.map((m) => m[0].toLowerCase());
+  const newCatalogHits = catalogHits.filter((hit) => !LEGACY_IDS.has(hit.id) && !ANTITHESIS_IDS.has(hit.id)
+    && hit.id !== "prose-dash"
+    && !phraseMatches.some((match) => hit.start < match.index + match[0].length && hit.end > match.index));
+  const phraseSignal = Math.min(100, (phraseHits.length + newCatalogHits.length) * 18);
   patterns.push({
     label: "AI buzzwords & stock phrasing",
     signal: phraseSignal,
     message:
-      "Words like delve, leverage, seamless, robust, and openers like \"in today's…\" / \"at the intersection of…\" are disproportionately common in AI text.",
-    examples: [...new Set(phraseHits)].slice(0, 6),
+      "Catalogued stock wording and repeated prose patterns can make writing read as machine-generated.",
+    examples: [...new Set([...phraseHits, ...newCatalogHits.map((hit) => hit.text)])].slice(0, 6),
   });
 
   // 3. Em-dashes in prose. Counted only in bullet/summary lines (which never

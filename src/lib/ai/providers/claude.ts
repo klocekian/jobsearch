@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { AIError, aiErrorFromStatus } from "../errors";
-import type { ProviderAdapter } from "../types";
+import type { AIUsage, ProviderAdapter } from "../types";
 
 /** OAuth access tokens (sk-ant-oat…) authenticate as bearer tokens; everything else is an API key. */
 export function anthropicClient(key: string, opts?: { timeout?: number }): Anthropic {
@@ -40,13 +40,27 @@ function unusable(stopReason: string | null): AIError {
   return new AIError("bad_output", `Claude did not return structured output (stop_reason=${stopReason}).`, "claude");
 }
 
+function logUsage(call: string, model: string, started: number, raw: Anthropic.Message["usage"]): AIUsage {
+  const usage = {
+    input_tokens: raw.input_tokens,
+    output_tokens: raw.output_tokens,
+    cache_creation_input_tokens: raw.cache_creation_input_tokens ?? 0,
+    cache_read_input_tokens: raw.cache_read_input_tokens ?? 0,
+  };
+  console.log(JSON.stringify({ event: "ai_usage", call, model, ms: Math.round(performance.now() - started), ...usage }));
+  return usage;
+}
+
 export const claudeAdapter: ProviderAdapter = {
   testKey: (apiKey) => testClaudeKey(apiKey),
 
   async streamText(apiKey, options) {
+    const started = performance.now();
+    const maxTokens = options.strictMaxTokens ? options.maxTokens ?? MIN_MAX_TOKENS : Math.max(options.maxTokens ?? 0, MIN_MAX_TOKENS);
     const rawStream = anthropicClient(apiKey).messages.stream({
       model: options.model,
-      max_tokens: Math.max(options.maxTokens ?? 0, MIN_MAX_TOKENS),
+      max_tokens: maxTokens,
+      ...(options.strictMaxTokens ? { thinking: { type: "disabled" as const } } : {}),
       system: options.system,
       messages: [{ role: "user", content: options.prompt }],
     });
@@ -72,6 +86,12 @@ export const claudeAdapter: ProviderAdapter = {
         try {
           if (!firstEvent.done && firstEvent.value) emit(controller, firstEvent.value);
           for await (const event of rawStream) emit(controller, event);
+          const final = await rawStream.finalMessage();
+          logUsage(options.callLabel ?? "stream", options.model, started, final.usage);
+          if (final.stop_reason === "max_tokens") {
+            console.warn(JSON.stringify({ event: "ai_stream_stop", call: options.callLabel ?? "stream", model: options.model, stop_reason: final.stop_reason, max_tokens: maxTokens }));
+            options.onMaxTokens?.();
+          }
           controller.close();
         } catch (err) {
           controller.error(toAIError(err));
@@ -81,16 +101,27 @@ export const claudeAdapter: ProviderAdapter = {
   },
 
   async generateStructured(apiKey, options) {
+    const started = performance.now();
     try {
       const parsed = await anthropicClient(apiKey).messages.parse({
         model: options.model,
         max_tokens: Math.max(options.maxTokens ?? 0, MIN_MAX_TOKENS),
         system: options.system,
-        messages: [{ role: "user", content: options.prompt }],
+        messages: [{
+          role: "user",
+          content: options.cachePrefix
+            ? [
+                { type: "text", text: options.cachePrefix, cache_control: { type: "ephemeral" } },
+                { type: "text", text: options.prompt },
+              ]
+            : options.prompt,
+        }],
+        ...(options.thinking === "off" ? { thinking: { type: "disabled" as const } } : {}),
         output_config: { format: zodOutputFormat(options.schema) },
       });
+      const usage = logUsage(options.callLabel ?? "structured", options.model, started, parsed.usage);
       if (!parsed.parsed_output) throw unusable(parsed.stop_reason);
-      return { data: parsed.parsed_output, model: options.model };
+      return { data: parsed.parsed_output, model: options.model, usage };
     } catch (err) {
       throw toAIError(err);
     }

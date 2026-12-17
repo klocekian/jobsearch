@@ -20,6 +20,16 @@ export function isResumeData(value: unknown): value is ResumeData {
   return (
     typeof v.name === "string" &&
     Array.isArray(v.experience) &&
+    v.experience.every((entry: unknown) => {
+      if (!entry || typeof entry !== "object") return false;
+      const groups = (entry as { groups?: unknown }).groups;
+      return groups === undefined || (Array.isArray(groups) && groups.every((group: unknown) =>
+        !!group && typeof group === "object" &&
+        typeof (group as { label?: unknown }).label === "string" &&
+        Array.isArray((group as { bullets?: unknown }).bullets) &&
+        (group as { bullets: unknown[] }).bullets.every((bullet) => typeof bullet === "string")
+      ));
+    }) &&
     Array.isArray(v.education) &&
     typeof v.skills === "string"
   );
@@ -189,6 +199,12 @@ function writeKey(store: Store, key: string, value: string | null): void {
     else s.setItem(key, value);
   } catch {}
 }
+
+export type ResumePdfTemplate = "classic" | "lucid";
+export const loadResumePdfTemplate = (): ResumePdfTemplate =>
+  readKey("local", "resumePdfTemplate") === "lucid" ? "lucid" : "classic";
+export const saveResumePdfTemplate = (template: ResumePdfTemplate): void =>
+  writeKey("local", "resumePdfTemplate", template);
 
 export const isOnboardingDone = (): boolean => readKey("local", "has_completed_onboarding_wizard_v1") === "true";
 export const markOnboardingDone = (): void => writeKey("local", "has_completed_onboarding_wizard_v1", "true");

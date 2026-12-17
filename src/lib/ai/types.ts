@@ -23,7 +23,7 @@ export const AI_PROVIDERS: Record<AIProviderId, AIProviderMetadata> = {
     name: "Anthropic Claude",
     badgeName: "Claude",
     // The 3.x models listed here before were retired by Feb 2026 and now fail.
-    defaultModel: "claude-opus-5",
+    defaultModel: "claude-sonnet-5",
     availableModels: ["claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5"],
     placeholder: "sk-ant-api03-...",
     helpUrl: "https://console.anthropic.com/settings/keys",
@@ -79,19 +79,37 @@ export interface GenerateTextOptions {
   prompt: string;
   maxTokens?: number;
   model?: string;
+  /** Label for provider usage logs. */
+  callLabel?: string;
 }
 
-export type StreamTextOptions = GenerateTextOptions;
+export interface StreamTextOptions extends GenerateTextOptions {
+  /** Honor the caller's output cap even for providers with a larger default floor. */
+  strictMaxTokens?: boolean;
+  /** Called when a streamed answer ends at its output cap. */
+  onMaxTokens?: () => void;
+}
 
 export interface GenerateStructuredOptions<T> extends GenerateTextOptions {
   schema: z.ZodType<T>;
   schemaName?: string;
+  /** Static user-message text before prompt; Claude may cache this prefix. */
+  cachePrefix?: string;
+  /** Disable Claude thinking for this structured call; other providers ignore it. */
+  thinking?: "off";
   /**
    * Repair a raw JSON answer before validation — field aliases a model tends
    * to invent for this schema. Only runs for providers without native
    * structured output (Claude's answers already match the schema).
    */
   normalize?: (raw: unknown) => unknown;
+}
+
+export interface AIUsage {
+  input_tokens: number;
+  output_tokens: number;
+  cache_creation_input_tokens: number;
+  cache_read_input_tokens: number;
 }
 
 export interface ResolvedAICredentials {
@@ -104,5 +122,5 @@ export interface ResolvedAICredentials {
 export interface ProviderAdapter {
   testKey(apiKey: string): Promise<boolean>;
   streamText(apiKey: string, options: StreamTextOptions & { model: string }): Promise<ReadableStream<Uint8Array>>;
-  generateStructured<T>(apiKey: string, options: GenerateStructuredOptions<T> & { model: string }): Promise<{ data: T; model: string }>;
+  generateStructured<T>(apiKey: string, options: GenerateStructuredOptions<T> & { model: string }): Promise<{ data: T; model: string; usage?: AIUsage }>;
 }

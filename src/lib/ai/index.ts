@@ -3,6 +3,7 @@ import { getUserById, type UserRow } from "@/lib/db/users";
 import { freshUserToken, getGlobalToken } from "@/lib/anthropic";
 import type {
   AIProviderId,
+  AIUsage,
   GenerateStructuredOptions,
   GenerateTextOptions,
   ProviderAdapter,
@@ -215,8 +216,14 @@ export async function streamText(
 export async function generateStructured<T>(
   userId: number | null,
   options: GenerateStructuredOptions<T>,
-): Promise<{ data: T; model: string; provider: AIProviderId }> {
-  return withCandidates(userId, options, (adapter, apiKey, model) => adapter.generateStructured(apiKey, { ...options, model }));
+): Promise<{ data: T; model: string; provider: AIProviderId; usage?: AIUsage }> {
+  return withCandidates(userId, options, (adapter, apiKey, model) => {
+    // Only Claude caches the prefix separately; every other provider gets it as plain prompt text.
+    const providerOptions = adapter === claudeAdapter || !options.cachePrefix
+      ? options
+      : { ...options, prompt: options.cachePrefix + options.prompt, cachePrefix: undefined };
+    return adapter.generateStructured(apiKey, { ...providerOptions, model });
+  });
 }
 
 /**

@@ -92,6 +92,13 @@ export const FitnessResultSchema = z.object({
 });
 
 export type FitnessResult = z.infer<typeof FitnessResultSchema>;
+/** App-owned context saved with an AI report; not part of the model's output schema. */
+export type FitnessReport = FitnessResult & {
+  posting_truncated?: true;
+  posting_original_length?: number;
+  ai_cache_hash?: string;
+  ai_model?: string;
+};
 export type FitnessRequirement = z.infer<typeof RequirementSchema>;
 export type FitnessPreferred = z.infer<typeof PreferredSchema>;
 export type FitnessGap = z.infer<typeof GapSchema>;

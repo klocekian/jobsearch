@@ -15,6 +15,7 @@ import { Stack } from "@/components/ui/Stack";
 import { HStack } from "@/components/ui/HStack";
 import { Banner } from "@/components/ui/Banner";
 import { readResumeFile } from "@/lib/extract";
+import type { CheckItem } from "@/lib/analysis/types";
 import { formatDate } from "@/lib/format";
 import { APPLICATION_FIELDS } from "@/lib/application-fields";
 import { apiSend, errorMessage } from "@/lib/api-client";
@@ -45,6 +46,7 @@ export function ProfileView({ initialUser, initialAutofillFields }: ProfileViewP
   const [newContent, setNewContent] = useState("");
   const [saving, setSaving] = useState(false);
   const [resumeError, setResumeError] = useState<string | null>(null);
+  const [fidelityWarnings, setFidelityWarnings] = useState<CheckItem[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const editFileRef = useRef<HTMLInputElement>(null);
   const searchParams = useSearchParams();
@@ -61,8 +63,10 @@ export function ProfileView({ initialUser, initialAutofillFields }: ProfileViewP
   ) => {
     if (!file) return;
     setResumeError(null);
+    setFidelityWarnings([]);
     try {
-      const { text, name } = await readResumeFile(file);
+      const { text, name, fidelity } = await readResumeFile(file);
+      setFidelityWarnings(fidelity?.filter((item) => item.status !== "pass") ?? []);
       setContent(text);
       if (setName && !newName) setName(name);
     } catch (err) {
@@ -228,6 +232,16 @@ export function ProfileView({ initialUser, initialAutofillFields }: ProfileViewP
             <div className="mb-4">
               <Banner status="error" title={resumeError} isDismissable onDismiss={() => setResumeError(null)} />
             </div>
+          )}
+          {fidelityWarnings.length > 0 && (
+            <Banner
+              status="warning"
+              title="PDF text extraction warnings"
+              description={<ul className="list-disc pl-5">{fidelityWarnings.map((item) => <li key={item.message}>{item.message}</li>)}</ul>}
+              isDismissable
+              onDismiss={() => setFidelityWarnings([])}
+              className="mb-4"
+            />
           )}
 
           {adding && (

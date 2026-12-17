@@ -4,15 +4,23 @@
 
 import type { jsPDF } from "jspdf";
 import type { ResumeData } from "../resume/types";
-import { PdfBuilder, documentFileBase, stripMarkdown } from "./shared";
+import { checkParseFidelity } from "../analysis/parse-fidelity";
+import { PdfBuilder, type PdfTheme, documentFileBase, stripMarkdown } from "./shared";
 
 const md = stripMarkdown;
 
 /** Build the resume PDF document (no download — testable in any runtime). */
-export async function buildResumeDoc(data: ResumeData): Promise<jsPDF> {
+export async function buildResumeDoc(data: ResumeData, opts: { template?: PdfTheme } = {}): Promise<jsPDF> {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "pt", format: "letter" });
-  const b = new PdfBuilder(doc);
+  const template = opts.template ?? "classic";
+  const b = new PdfBuilder(doc, template);
+  doc.setProperties({
+    title: `${md(data.name) || "Your Name"} — Resume`,
+    author: md(data.name) || "Your Name",
+    subject: md(data.headline) || "Resume",
+    keywords: md(data.headline) || "resume",
+  });
 
   b.header({
     name: md(data.name) || "Your Name",
@@ -27,7 +35,7 @@ export async function buildResumeDoc(data: ResumeData): Promise<jsPDF> {
   }
 
   const experience = data.experience.filter(
-    (e) => e.role || e.company || e.dates || e.bullets.some((x) => x.trim())
+    (e) => e.role || e.company || e.dates || e.bullets.some((x) => x.trim()) || e.groups?.some((g) => g.label.trim() || g.bullets.some((x) => x.trim()))
   );
   if (experience.length) {
     b.sectionHeading("Experience");
@@ -37,6 +45,12 @@ export async function buildResumeDoc(data: ResumeData): Promise<jsPDF> {
       b.entryHeader(title || "Role", md(e.dates));
       for (const bullet of e.bullets.map((x) => md(x.trim())).filter(Boolean)) {
         b.bullet(bullet);
+      }
+      for (const group of e.groups ?? []) {
+        if (group.label.trim()) b.experienceGroupHeading(md(group.label));
+        for (const bullet of group.bullets.map((x) => md(x.trim())).filter(Boolean)) {
+          b.bullet(bullet);
+        }
       }
     });
   }
@@ -66,7 +80,16 @@ export async function buildResumeDoc(data: ResumeData): Promise<jsPDF> {
   return doc;
 }
 
-export async function downloadResumePdf(data: ResumeData, company = ""): Promise<void> {
-  const doc = await buildResumeDoc(data);
+/** Build and inspect a resume PDF in memory for either preview or export. */
+export async function checkResumePdf(data: ResumeData, opts: { template?: PdfTheme } = {}) {
+  const doc = await buildResumeDoc(data, opts);
+  // pdf.js remains outside the initial browser bundle.
+  const { extractPdfTextFromBuffer } = await import("../pdf");
+  const { rawText } = await extractPdfTextFromBuffer(doc.output("arraybuffer"));
+  return { doc, checks: checkParseFidelity(rawText) };
+}
+
+export async function downloadResumePdf(data: ResumeData, company = "", template: PdfTheme = "classic"): Promise<void> {
+  const doc = await buildResumeDoc(data, { template });
   doc.save(`${documentFileBase("Resume", data.name, company)}.pdf`);
 }

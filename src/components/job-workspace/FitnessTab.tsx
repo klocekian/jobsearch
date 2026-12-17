@@ -39,7 +39,7 @@ function useMissingCandidateDocs(): string[] | null {
 
 /** Profile tab: how well the posting fits the candidate profile and gaps. */
 export function FitnessTab({ job, fitness, withAi, onWithAiChange, onEditProfile }: FitnessTabProps) {
-  const { saved, runAt, method, running, runningAi, startedAt, saving, error, needsAi, keyFailed, notesFlash } = fitness;
+  const { saved, runAt, method, cachedRun, running, runningAi, startedAt, saving, error, needsAi, keyFailed, notesFlash } = fitness;
   const missingDocs = useMissingCandidateDocs();
 
   return (
@@ -111,6 +111,13 @@ export function FitnessTab({ job, fitness, withAi, onWithAiChange, onEditProfile
               ? 'Click "Analyze" to run fitness check against your candidate profile.'
               : "Add the posting text first — the fitness check reads the posting, not the resume."}
           />
+        )}
+
+        {!running && saved && cachedRun && (
+          <p className="mb-3 text-sm text-neutral-600">
+            Unchanged since {new Date(cachedRun.runAt).toLocaleString()}.{" "}
+            <button type="button" className="underline" onClick={() => fitness.run(true, true)}>Run again</button>
+          </p>
         )}
 
         {!running && saved && (

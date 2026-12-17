@@ -13,9 +13,9 @@ import type { Row } from "@libsql/client";
  * is why none of them can produce a MISS — they score similarity, and
  * similarity peaks exactly when a posting uses your own vocabulary.
  */
-export type CandidateDocKind = "profile" | "gaps";
+export type CandidateDocKind = "profile" | "gaps" | "voice";
 
-export const CANDIDATE_DOC_KINDS: CandidateDocKind[] = ["profile", "gaps"];
+export const CANDIDATE_DOC_KINDS: CandidateDocKind[] = ["profile", "gaps", "voice"];
 
 export interface CandidateDocRow {
   id: number;

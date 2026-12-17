@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { ApiError, apiSend, errorMessage } from "@/lib/api-client";
 import { renderFitnessText } from "@/lib/fitness/render";
-import type { FitnessResult } from "@/lib/fitness/schema";
+import type { FitnessReport } from "@/lib/fitness/schema";
 import type { JobRow } from "@/lib/db/jobs";
 
 interface UseFitnessArgs {
@@ -36,18 +36,19 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
   // The last run failed because of the AI key or its account: the fix is in Settings.
   const [keyFailed, setKeyFailed] = useState(false);
   const [notesFlash, setNotesFlash] = useState(false);
+  const [cachedRun, setCachedRun] = useState<{ jobId: number; runAt: string } | null>(null);
   // Derived, not stored: the job row is the source of truth for a saved
   // report, so a re-fetch after saving updates this with no extra state.
   const reportJson = job?.fitness_report ?? null;
-  const saved = useMemo<FitnessResult | null>(() => {
+  const saved = useMemo<FitnessReport | null>(() => {
     if (!reportJson) return null;
-    try { return JSON.parse(reportJson) as FitnessResult; } catch { return null; }
+    try { return JSON.parse(reportJson) as FitnessReport; } catch { return null; }
   }, [reportJson]);
   const runAt = job?.fitness_run_at ?? null;
   // Which method produced the report, known only for a run made in this session.
   const [method, setMethod] = useState<string | null>(null);
 
-  const run = useCallback(async (useAi = false) => {
+  const run = useCallback(async (useAi = false, force = false) => {
     if (!job || !job.posting_text.trim()) return;
     setRunning(true);
     setRunningAi(useAi);
@@ -56,16 +57,18 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
     setNeedsAi(false);
     setKeyFailed(false);
     setNotesFlash(false);
+    setCachedRun(null);
     try {
       // The route saves the run itself and returns the updated job.
-      const data = await apiSend<{ result?: FitnessResult; model?: string; job?: JobRow }>(
-        "/api/fitness-check", "POST", { job_id: jobId, use_ai: useAi },
+      const data = await apiSend<{ result?: FitnessReport; model?: string; job?: JobRow; cached?: true; run_at?: string | null }>(
+        "/api/fitness-check", "POST", { job_id: jobId, use_ai: useAi, ...(force ? { force: true } : {}) },
       );
       if (!data.result) {
         setError("Fitness check failed.");
         return;
       }
       setMethod(data.model ? methodLabel(data.model) : null);
+      setCachedRun(data.cached && data.run_at ? { jobId, runAt: data.run_at } : null);
       if (data.job) setJob(data.job);
       else await refetchJob();
       // A failing key may have been skipped for another provider: refresh the sidebar's AI status.
@@ -110,7 +113,7 @@ export function useFitness({ jobId, job, setJob, updateJob, refetchJob }: UseFit
   };
 
   return {
-    saved, runAt, method,
+    saved, runAt, method, cachedRun: cachedRun?.jobId === jobId ? cachedRun : null,
     running, runningAi, startedAt, saving, error, setError, needsAi, keyFailed, notesFlash,
     run, addToNotes,
   };

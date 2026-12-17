@@ -185,6 +185,17 @@ describe("MCP", () => {
     assert.match(saved.text, /\$200k/);
   });
 
+  it("does not expose the writing voice through MCP candidate tools", async () => {
+    const saved = await app.req("PUT", "/api/candidate-docs", { body: { voiceText: "Use short sentences.\n## Never\n- sparkly widgets" } });
+    assert.equal(saved.status, 200);
+    const tools = (await rpc("tools/list", {})).result.tools;
+    const update = tools.find((tool) => tool.name === "update_candidate_doc");
+    assert.deepEqual(update.inputSchema.properties.kind.enum, ["profile", "gaps"]);
+    const profile = await call("get_candidate_profile", {});
+    assert.equal(profile.isError, false);
+    assert.doesNotMatch(profile.text, /sparkly widgets|voiceText|writing voice/i);
+  });
+
   it("resumes: update replaces text, adds tags, moves the default; delete removes", async () => {
     const first = (await call("create_resume", { name: "Base", content: "Old text", make_default: true })).data;
     const second = (await call("create_resume", { name: "Tailored", content: "Other" })).data;
